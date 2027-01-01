@@ -284,7 +284,9 @@
   span `sp`) 그 리스트가 표시되지 않아 해제된 메모리를 읽을 수 있었다(N-328). 이제 가지마다 span의 리스트를 표시해
   복사본으로 원소를 바꾸면 panic한다. 리스트를 정할 수 없는 span 가지(`(o ?else ys[0].span())[0]`)는 '... borrows
   into the elements of a list that a branch expression gives, ...' 오류다. span 값을 그대로 잡는 것(`sp := if (i > 0)
-  rows[i - 1].span() else dflt.span()`, `s := pick(xs)`)은 허용된다. 뒤 문장에서 `sp`를 거쳐 빌리면 그 버퍼가 표시된다(N-329).
+  rows[i - 1].span() else dflt.span()`, `s := pick(xs)`)은 그 리스트의 주인이 표시될 때 허용된다. 뒤 문장에서 `sp`를 거쳐
+  빌리면 그 버퍼가 표시된다(N-329). 주인까지 안쪽이면(`h.aa[0].bs[0].items.span()`을 돌려주는 함수, 가지의
+  `cube[k + 1][0].span()`) 오류다.
 - 가지 식이 준 리스트의 경로에 맵 항목이 있으면(`&(if (m.contains(key)) &m[key] else &zs)[0]`) 오류다. 표시가
   안 돈 가지의 키를 다시 찾아 'The map does not have this key.'로 panic할 수 있었다.
 - 가지 식의 조건 안에서 리스트 원소를 빌리고 뒤에 호출이 오면(`if (cnt3(o?.pick(&ys[0][0])) > 0) &a else &b`) 값을

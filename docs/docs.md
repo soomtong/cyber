@@ -2094,7 +2094,9 @@ capture `i` of a `switch` case), and a span in a branch of an inner list (`(if (
 `spi` returns `a[0].span()`). An element of a list that a branch borrows (`v := &(if (c) &ys[0] else &zs)[0].ns[0]`)
 or spans (`v := &(if (c) ys[0].span() else zs[0].span())[0].ns[0]`, also `hh.items()`, `r.span()` of a borrow `r` and a
 local span) holds the lists of both branches. A span that a branch gives can be kept as it is (`sp := if (i > 0)
-rows[i - 1].span() else dflt.span()`): a borrow through `sp` in a later statement marks its buffer. A list that a branch
+rows[i - 1].span() else dflt.span()`): a borrow through `sp` in a later statement marks its buffer. The lists that hold
+its list must be found again, so `if (c) cube[k + 1][0].span() else ...` cannot be kept, and neither can a span that a
+`scope` function returns from a list two levels inside its argument (`h.aa[0].bs[0].items.span()`). A list that a branch
 does not borrow itself (a local borrow `r`, a call, the option or the default span of `?else`) or one further inside the branch value
 (`(if (c) w1 else w2).rows[0]`) cannot be found again, and keeping its element is the error '... borrows into the
 elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.

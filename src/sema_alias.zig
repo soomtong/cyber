@@ -3544,7 +3544,7 @@ pub fn noteBranchResult2(c: *cy.Chunk, start: usize, branch_start: usize, vals_s
     if (res.code == .local) {
         try c.alias_branch_locals.append(c.alloc, .{ .res = res, .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
             .unheld = taken.unheld, .created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) },
-            .lists = taken.lists });
+            .lists = taken.lists, .span_ok = taken.span_ok });
     }
     if (res.code == .local) {
         if (hiddenLocalVar(c, res)) |l| l.inner.local.branch_created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) };
@@ -3824,6 +3824,8 @@ pub const BranchLocal = struct {
     /// The lists that the branch values borrow (`if (c) &ys[0] else &zs`), as a range of `Chunk.alias_branch_lists`, or
     /// null when a branch value is no such borrow. A place that indexes the value marks them (N-320).
     lists: ?[2]u32,
+    /// Every branch value is a span whose list has its owners marked, so a local can keep the value as it is (N-329).
+    span_ok: bool = false,
 };
 
 /// The value of a branch (`Chunk.alias_branch_vals`), and the value itself or an inner branch value whose place cannot
@@ -3837,7 +3839,7 @@ pub const BranchVal = struct {
 /// elements are those of the span (`ys[0].span()`). A list of the same elements inside them is not told apart (N-325).
 fn spannedList(c: *cy.Chunk, expr: *ir.Expr) !?*ir.Expr {
     if (expr.code != .call or !isMarkedSpan(c, expr.type)) return null;
-    if (scopeCalleeOf(expr) != null) return null;
+    if (scopeCalleeOf(c, expr) != null) return null;
     var arg = scopeArgOf(expr) orelse return null;
     arg = copiedFrom(c, arg);
     const list = if (arg.code == .address_of)
@@ -3850,6 +3852,45 @@ fn spannedList(c: *cy.Chunk, expr: *ir.Expr) !?*ir.Expr {
     if (!isManagedSlice(c, list.type) or elemType(list) != elemType(expr)) return null;
     if (!slicePath(c, list, null) or readsStmtLocal(c, list)) return null;
     return list;
+}
+
+/// Whether the branch value `expr` is a span whose list has every owner marked at the end of the statement: the lists
+/// that hold it can be read again (`slicePath`), so only the list itself may be unmarked (`cube[k + 1].span()`, not
+/// `cube[k + 1][0].span()`). A local span was checked where it was made.
+fn spanOwnersMarked(c: *cy.Chunk, expr_: *ir.Expr) !bool {
+    var expr = expr_;
+    while (expr.code == .lift) expr = expr.cast(.lift).child;
+    if (!isMarkedSpan(c, expr.type)) return false;
+    switch (expr.code) {
+        .local => {
+            if (branchLocal(c, expr)) |b| return b.span_ok;
+            return tempSrc(c, expr) == null;
+        },
+        .call, .call_trait => {
+            var arg = copiedFrom(c, scopeArgOf(expr) orelse return false);
+            if (arg.code == .address_of) {
+                arg = arg.cast(.address_of).expr;
+            } else if (isBorrowType(arg.type) or arg.type.isRefPointer()) {
+                const child_t = arg.type.getRefLikeChild() orelse return false;
+                arg = try c.ir.newExpr(.deref, child_t, arg.node, .{ .expr = arg });
+            }
+            return ownersReadable(c, arg);
+        },
+        else => return false,
+    }
+}
+
+/// Whether every list that holds `place` in an element can be read again after the statement.
+fn ownersReadable(c: *cy.Chunk, place: *ir.Expr) !bool {
+    var cur = place;
+    var n: usize = 0;
+    while (try sliceOfPlace(c, cur)) |slice| {
+        if (n > 32) return false;
+        n += 1;
+        if (!slicePath(c, slice, null) or readsStmtLocal(c, slice)) return false;
+        cur = slice;
+    }
+    return true;
 }
 
 /// Adds to `Chunk.alias_branch_lists` the lists that the `scope` call `call`, which returns a span, lends and whose
@@ -3874,6 +3915,7 @@ fn appendSpanCallLists(c: *cy.Chunk, call: *ir.Expr) !bool {
 const TakenBranches = struct {
     unheld: ?*ast.Node = null,
     lists: ?[2]u32 = null,
+    span_ok: bool = false,
 };
 
 /// Takes the branch values from the index `start` of `Chunk.alias_branch_vals` on, its length when the branch expression
@@ -3886,6 +3928,13 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
     for (c.alias_branch_vals.items[i..]) |val| {
         if (val.unheld) |node| {
             res.unheld = node;
+            break;
+        }
+    }
+    res.span_ok = i < c.alias_branch_vals.items.len;
+    for (c.alias_branch_vals.items[i..]) |val| {
+        if (!try spanOwnersMarked(c, val.expr)) {
+            res.span_ok = false;
             break;
         }
     }
@@ -3950,6 +3999,10 @@ fn branchLocal(c: *cy.Chunk, expr: *ir.Expr) ?BranchLocal {
         if (decl == null or e.decl == null or e.decl == decl) return e;
     }
     return null;
+}
+
+fn branchSpanOk(c: *cy.Chunk, expr: *ir.Expr) bool {
+    return (branchLocalOf(c, expr) orelse return false).span_ok;
 }
 
 /// `branchLocal` for a hidden local of the statement that copies the one of a branch expression (a span made
@@ -4078,7 +4131,7 @@ fn holdElemIndexesIn(c: *cy.Chunk, expr: *ir.Expr, after_code: *bool, node: *ast
         .field => return holdElemIndexesIn(c, expr.cast(.field).rec, after_code, node),
         // A span that a branch gives, kept as it is (`sp := if (c) rows[k - 1].span() else ...`), marks its buffer when a
         // later statement borrows through it (N-329).
-        .local => if (!isMarkedSpan(c, expr.type)) try checkBranchIndexes(c, expr),
+        .local => if (!isMarkedSpan(c, expr.type) or !branchSpanOk(c, expr)) try checkBranchIndexes(c, expr),
         // `(if (c) opt(&ys[k + 1][0]) else none).?`
         .deref, .unwrap_nz, .unwrap_addr => if (placeLocalRoot(expr)) |local| try checkBranchIndexes(c, local),
         .address_of => {
@@ -6467,6 +6520,15 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             const range = lists orelse {
                 return c.reportErrorFmt("`{}` borrows into the elements of a list that a branch expression gives, so the borrow cannot be checked while a local keeps it. Keep the value of the branch expression in a local first.", &.{v(placeText(c, pl.node))}, pl.node);
             };
+            // The element of a span that a `scope` call of a branch returned (`hh.items()`): the call is kept through
+            // its result (`Func.scope_inner`).
+            if (isMarkedSpan(c, slice.type)) {
+                const all = c.alias_created.items;
+                for (all[@min(branch.created[0], all.len)..@min(branch.created[1], all.len)]) |e| {
+                    if (e.proc != p.proc or (e.expr.code != .call and e.expr.code != .call_trait)) continue;
+                    if (isMarkedSpan(c, e.expr.type)) try noteScopeKeep(c, e.expr, false);
+                }
+            }
             for (c.alias_branch_lists.items[range[0]..range[1]]) |list| {
                 // The key of a map entry is looked up again for the mark, also when its branch did not run
                 // (`if (m.contains(key)) &m[key] else ...`, N-220).
@@ -6596,7 +6658,7 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
             const place = expr.cast(.address_of).expr;
             // For an element of the span that a `scope` call returned (`&items(&rs)[0]`), add what the call borrows.
             if (tempCallUnder(c, place)) |call| {
-                if (c.alias_note_keeps) try noteScopeKeep(c, call);
+                if (c.alias_note_keeps) try noteScopeKeep(c, call, false);
                 try collectSlicePlaces(c, call, out);
             }
             if ((try sliceOfPlace(c, place)) == null) return;
@@ -6613,15 +6675,15 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
         .field, .deref, .unwrap_nz, .case, .local => if (expr.type.info.borrow_only) {
             if (tempCallUnder(c, expr)) |call| try collectSlicePlaces(c, call, out);
         },
-        .call_trait => if (c.alias_note_keeps and expr.type.info.borrow_only) try noteScopeKeep(c, expr),
+        .call_trait => if (c.alias_note_keeps and expr.type.info.borrow_only) try noteScopeKeep(c, expr, isMarkedSpan(c, expr.type)),
         .call => {
             // The receiver of a `scope` call (`xs[0].first()`), and a conversion to an option.
             const call = expr.cast(.call);
             const idx = call.func.sig.scope_param_idx;
             if (idx != cy.NullU8 and idx < call.numArgs) {
                 // A span that a local keeps as it is marks the buffer it points into when a later statement borrows
-                // through it, and its list can be freed only through the outer lists that the call marks.
-                if (c.alias_note_keeps and expr.type.info.borrow_only and !isMarkedSpan(c, expr.type)) try noteScopeKeep(c, expr);
+                // through it. Its list needs only its owner marked (`ScopeKeep.exact_span`).
+                if (c.alias_note_keeps and expr.type.info.borrow_only) try noteScopeKeep(c, expr, isMarkedSpan(c, expr.type));
                 try collectSlicePlaces(c, call.args[idx], out);
                 try collectArgSlices(c, call.args[idx], expr.type, out);
             }
@@ -6646,6 +6708,8 @@ pub const TraitMethod = struct { trait: *cy.types.GenericTrait, idx: u32 };
 pub const ScopeEdge = struct {
     from: *cy.Func,
     to: ScopeCallee,
+    /// `from` borrows into the memory of the result (`&g(&self)[0].kids.span()`), not only returns it.
+    through: bool,
 };
 
 /// A local or a loop keeps what a call of `callee` returns, or a borrow into its memory (`Compiler.scope_keeps`).
@@ -6653,13 +6717,20 @@ pub const ScopeKeep = struct {
     chunk: *cy.Chunk,
     node: *ast.Node,
     callee: ScopeCallee,
+    /// The kept value is the span that the call returns, as it is: a borrow through it in a later statement marks its
+    /// buffer, so only the owner of that buffer has to be marked (`Func.scope_inner_deep`).
+    exact_span: bool,
 };
 
-fn scopeCalleeOf(call: *ir.Expr) ?ScopeCallee {
+fn scopeCalleeOf(c: *cy.Chunk, call: *ir.Expr) ?ScopeCallee {
     if (call.code == .call) {
         const func = call.cast(.call).func;
-        // A builtin (`span()`) returns a part of its argument itself, which the argument shows.
+        // A builtin (`span()`) returns a part of its argument itself, which the argument shows. So does one that a
+        // builtin module declares in Cyber (`noteScopeReturn`).
         if (func.type != .userFunc) return null;
+        if (func.decl) |decl| {
+            if (c.compiler.chunks.items[decl.src()].is_builtin) return null;
+        }
         return .{ .func = func };
     }
     const data = call.cast(.call_trait);
@@ -6677,29 +6748,27 @@ fn scopeCalleeOf(call: *ir.Expr) ?ScopeCallee {
 }
 
 /// Records a `scope` call whose result a local or a loop keeps (`Compiler.scope_keeps`).
-fn noteScopeKeep(c: *cy.Chunk, call: *ir.Expr) !void {
-    const callee = scopeCalleeOf(call) orelse return;
-    try c.compiler.scope_keeps.append(c.alloc, .{ .chunk = c, .node = call.node, .callee = callee });
+fn noteScopeKeep(c: *cy.Chunk, call: *ir.Expr, exact_span: bool) !void {
+    const callee = scopeCalleeOf(c, call) orelse return;
+    try c.compiler.scope_keeps.append(c.alloc, .{ .chunk = c, .node = call.node, .callee = callee, .exact_span = exact_span });
 }
 
-/// `Func.scope_inner` of what a call of `callee` runs: of any implementation for a method of a trait.
-fn calleeInner(callee: ScopeCallee) bool {
+/// `Func.scope_inner`, or with `deep` `Func.scope_inner_deep`, of what a call of `callee` runs: of any implementation
+/// for a method of a trait.
+fn calleeInner(callee: ScopeCallee, deep: bool) bool {
     switch (callee) {
-        .func => |f| return f.scope_inner,
-        .trait => |tr| return innerImpl(tr) != null,
+        .func => |f| return if (deep) f.scope_inner_deep else f.scope_inner,
+        .trait => |tr| {
+            const members = tr.trait.members();
+            if (tr.idx >= members.len) return false;
+            var it = tr.trait.zimpls().keyIterator();
+            while (it.next()) |t| {
+                const f = t.*.get_trait_method_impl(members[tr.idx]) orelse continue;
+                if (if (deep) f.scope_inner_deep else f.scope_inner) return true;
+            }
+            return false;
+        },
     }
-}
-
-/// An implementation of the trait method `tr` that has `Func.scope_inner`.
-fn innerImpl(tr: TraitMethod) ?*cy.Func {
-    const members = tr.trait.members();
-    if (tr.idx >= members.len) return null;
-    var it = tr.trait.zimpls().keyIterator();
-    while (it.next()) |t| {
-        const f = t.*.get_trait_method_impl(members[tr.idx]) orelse continue;
-        if (f.scope_inner) return f;
-    }
-    return null;
 }
 
 /// Rejects a local or a loop that keeps what a `scope` call returns when the function can return a borrow into a list
@@ -6710,13 +6779,19 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
     while (changed) {
         changed = false;
         for (compiler.scope_edges.items) |e| {
-            if (e.from.scope_inner or !calleeInner(e.to)) continue;
-            e.from.scope_inner = true;
-            changed = true;
+            if (!e.from.scope_inner and calleeInner(e.to, false)) {
+                e.from.scope_inner = true;
+                changed = true;
+            }
+            // A borrow into the memory of an element of an unmarked list: the owner of what `from` returns is that list.
+            if (!e.from.scope_inner_deep and calleeInner(e.to, !e.through)) {
+                e.from.scope_inner_deep = true;
+                changed = true;
+            }
         }
     }
     for (compiler.scope_keeps.items) |k| {
-        if (!calleeInner(k.callee)) continue;
+        if (!calleeInner(k.callee, k.exact_span)) continue;
         const c = k.chunk;
         const name = switch (k.callee) {
             .func => |f| f.name(),
@@ -6744,13 +6819,20 @@ pub fn noteScopeReturn(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr: 
     if (func.decl) |decl| {
         if (c.compiler.chunks.items[decl.src()].is_builtin) return;
     }
-    switch (try returnInner(c, func, param, expr, 0)) {
+    var deep = false;
+    switch (try returnInner(c, func, param, expr, &deep, 0)) {
         .no => {},
-        .yes => func.scope_inner = true,
+        .yes => {
+            func.scope_inner = true;
+            if (deep) func.scope_inner_deep = true;
+        },
         .unknown => {
             const target_t = expr.type.getRefLikeChild() orelse expr.type;
             const param_t = c.varStack.items[param].decl_t;
-            if (typeInner(c, param_t, target_t, false, 0)) func.scope_inner = true;
+            if (typeInner(c, param_t, target_t, false, 0)) {
+                func.scope_inner = true;
+                func.scope_inner_deep = true;
+            }
         },
     }
 }
@@ -6768,7 +6850,10 @@ pub fn noteScopeParamWrite(c: *cy.Chunk, id: sema.LocalId) void {
     }
     const ret_t = func.sig.ret;
     const target_t = ret_t.getRefLikeChild() orelse ret_t;
-    if (typeInner(c, c.varStack.items[param].decl_t, target_t, false, 0)) func.scope_inner = true;
+    if (typeInner(c, c.varStack.items[param].decl_t, target_t, false, 0)) {
+        func.scope_inner = true;
+        func.scope_inner_deep = true;
+    }
 }
 
 fn isLocalRead(c: *cy.Chunk, expr: *ir.Expr, id: sema.LocalId) bool {
@@ -6777,38 +6862,45 @@ fn isLocalRead(c: *cy.Chunk, expr: *ir.Expr, id: sema.LocalId) bool {
     return l.type == .local and l.inner.local.id == expr.cast(.local).id;
 }
 
-fn returnInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr_: *ir.Expr, depth: usize) anyerror!Tri {
+fn returnInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr_: *ir.Expr, deep: *bool, depth: usize) anyerror!Tri {
     if (depth > 16) return .unknown;
     const expr = substOrig(c, expr_);
     switch (expr.code) {
-        .lift => return returnInner(c, func, param, expr.cast(.lift).child, depth + 1),
-        .init_case => return returnInner(c, func, param, expr.cast(.init_case).child, depth + 1),
+        .lift => return returnInner(c, func, param, expr.cast(.lift).child, deep, depth + 1),
+        .init_case => return returnInner(c, func, param, expr.cast(.init_case).child, deep, depth + 1),
         .init => {
             const init = expr.cast(.init);
             var res: Tri = .no;
             for (init.args[0..init.nargs]) |arg| {
-                if (arg.type.info.borrow_only) res = triOr(res, try returnInner(c, func, param, arg, depth + 1));
+                if (arg.type.info.borrow_only) res = triOr(res, try returnInner(c, func, param, arg, deep, depth + 1));
             }
             return res;
         },
         .address_of => {
             const place = expr.cast(.address_of).expr;
-            if (try innerChain(c, place, false)) return .yes;
-            if (tempCallUnder(c, place)) |call| return callInner(c, func, param, call, depth);
+            switch (try innerChain(c, place, false)) {
+                .none => {},
+                .slot => return .yes,
+                .deep => {
+                    deep.* = true;
+                    return .yes;
+                },
+            }
+            if (tempCallUnder(c, place)) |call| return callInner(c, func, param, call, true, deep, depth);
             return placeRootInner(c, param, place);
         },
         .call, .call_trait => {
-            if (isOptionInit(c, expr)) return returnInner(c, func, param, expr.cast(.call).args[0], depth + 1);
+            if (isOptionInit(c, expr)) return returnInner(c, func, param, expr.cast(.call).args[0], deep, depth + 1);
             if (scopeArgOf(expr) == null) return .unknown;
-            return callInner(c, func, param, expr, depth);
+            return callInner(c, func, param, expr, false, deep, depth);
         },
         .field, .deref, .unwrap_nz, .unwrap_addr, .case => {
-            if (tempCallUnder(c, expr)) |call| return callInner(c, func, param, call, depth);
+            if (tempCallUnder(c, expr)) |call| return callInner(c, func, param, call, false, deep, depth);
             return placeRootInner(c, param, expr);
         },
         .local => {
             if (isLocalRead(c, expr, param)) return .no;
-            if (tempSrc(c, expr)) |src| return returnInner(c, func, param, src, depth + 1);
+            if (tempSrc(c, expr)) |src| return returnInner(c, func, param, src, deep, depth + 1);
             return .unknown;
         },
         else => return .unknown,
@@ -6845,19 +6937,32 @@ fn placeRootInner(c: *cy.Chunk, param: sema.LocalId, place: *ir.Expr) Tri {
 /// The `scope` call `call` whose result the value that a `scope` function returns is, or borrows into
 /// (`&g(&self).ns[0]`). What the call itself can return is known once every body is checked (`ScopeEdge`). Here:
 /// whether it is lent a list inside an element of a list of the parameter (`g(&self.es[0])`, `self.rows[0].span()`).
-fn callInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, call: *ir.Expr, depth: usize) !Tri {
-    if (scopeCalleeOf(call)) |callee| {
-        try c.compiler.scope_edges.append(c.alloc, .{ .from = func, .to = callee });
+fn callInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, call: *ir.Expr, through: bool, deep: *bool, depth: usize) !Tri {
+    const callee = scopeCalleeOf(c, call);
+    if (callee) |to| {
+        try c.compiler.scope_edges.append(c.alloc, .{ .from = func, .to = to, .through = through });
     }
     const arg = scopeArgOf(call) orelse return .unknown;
     var lent: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer lent.deinit(c.alloc);
     try collectArgSlices2(c, arg, call.type, &lent, false);
     for (lent.items) |q| {
-        if (try innerChain(c, q.place, true)) return .yes;
+        switch (try innerChain(c, q.place, true)) {
+            .none => {},
+            // A builtin span of the list itself (`self.rows[0].span()`) points into its buffer, whose owner is marked.
+            // A function of the program can return a part further inside.
+            .slot => {
+                if (callee != null or through) deep.* = true;
+                return .yes;
+            },
+            .deep => {
+                deep.* = true;
+                return .yes;
+            },
+        }
     }
     // The argument is itself what another `scope` call returned (`g(h(&self))`), or a borrow read out of a place.
-    if (arg.type.info.borrow_only or isBorrowType(arg.type)) return returnInner(c, func, param, arg, depth + 1);
+    if (arg.type.info.borrow_only or isBorrowType(arg.type)) return returnInner(c, func, param, arg, deep, depth + 1);
     return .no;
 }
 
@@ -6865,19 +6970,36 @@ fn callInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, call: *ir.Expr, 
 /// `es[0].items[0].ns[0]`, `tags` of `es[0].tags[0]`), so that a call which marks only the outermost list leaves it
 /// unmarked. An element there could be replaced, or its list freed, under the borrow. With `elems`, `place` is a list
 /// whose elements are borrowed (`a[0]` of `a[0].span()`).
-fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool) !bool {
-    if (elems and (isManagedSlice(c, place.type) or isMarkedSpan(c, place.type)) and elemType(place).isManaged() and
-        ((try sliceOfPlace(c, place)) != null or try inVector(c, place))) return true;
+const InnerLevel = enum { none, slot, deep };
+
+/// `.slot`: the first list on the way to `place` whose elements own memory (with `elems`, `place` itself, a list whose
+/// elements are borrowed: `a[0]` of `a[0].span()`) is in an element of another list or of a vector, where a call
+/// that marks only the outer lists of its argument leaves it unmarked. `.deep`: so is a list further out, the owner of
+/// the buffer of the first (`es[0].items[0].ns`, `a[0].b[0]` of `a[0].b[0].span()`).
+fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool) !InnerLevel {
+    var res: InnerLevel = .none;
+    var first = true;
+    if (elems) {
+        if (!isManagedSlice(c, place.type) and !isMarkedSpan(c, place.type)) return .none;
+        if (elemType(place).isManaged() and ((try sliceOfPlace(c, place)) != null or try inVector(c, place))) res = .slot;
+        first = false;
+    }
     var cur = place;
     var n: usize = 0;
     while (try sliceOfPlace(c, cur)) |slice| {
-        if (n > 32) return true;
+        if (n > 32) return .deep;
         n += 1;
         cur = slice;
         if (!elemType(slice).isManaged()) continue;
-        if ((try sliceOfPlace(c, slice)) != null or try inVector(c, slice)) return true;
+        const unmarked = (try sliceOfPlace(c, slice)) != null or try inVector(c, slice);
+        if (first) {
+            first = false;
+            if (unmarked) res = .slot;
+            continue;
+        }
+        if (unmarked) return .deep;
     }
-    return false;
+    return res;
 }
 
 /// Whether the list `list` is in an element of a vector before any list (`vs[0]` of `e.vs[0]`). A call does not mark

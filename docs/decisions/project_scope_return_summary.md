@@ -44,6 +44,20 @@ rows [][]It}`)나 재귀 타입을 구별하지 못한다.
 호출 쪽 `collectHeldSlices`는 벡터 필드(`vs [2][]It`) 안의 리스트를 모으지 않는다. 그래서 벡터 원소 안의 리스트도
 안쪽 리스트와 같이 센다(`inVector`, `typeInner`에서 벡터 원소는 리스트 원소처럼 본다).
 
+## span을 그대로 잡기 (N-329, 2027-01-01)
+
+span 값을 그대로 잡은 지역 변수는, 뒤 문장에서 그것을 거쳐 빌릴 때 span이 가리키는 버퍼를 실행 시간에 표시한다. 그래서
+그 리스트 자체는 표시되지 않아도 되고, 그 버퍼의 주인(리스트를 원소에 가진 리스트)만 표시되면 된다. 요약을 두 단계로
+나눈다.
+
+- `Func.scope_inner`: 표시가 필요한 리스트가 안쪽이다(앞 절).
+- `Func.scope_inner_deep`: 그 리스트의 주인까지 안쪽이다(`h.aa[0].bs[0].items.span()`, 원소 안의 벡터).
+- span을 그대로 잡는 곳(`ScopeKeep.exact_span`)은 `scope_inner_deep`만 본다. 결과 안으로 빌리는 곳은 `scope_inner`를
+  본다. 간선은 결과 안으로 빌리면(`through`) 부른 함수의 `scope_inner`를 `scope_inner_deep`으로 전한다.
+- 가지가 주는 span을 그대로 잡는 것도 같다. 모든 가지 값이 span이고 그 리스트를 가진 리스트가 다시 읽을 수 있는
+  경로여야 한다(`BranchLocal.span_ok`, `spanOwnersMarked`). 아니면 가지 오류다(`cube[k + 1][0].span()`).
+- core 모듈이 Cyber로 선언한 함수(`Slice.span`)는 프로그램의 함수로 세지 않는다(`scopeCalleeOf`).
+
 ## 남은 것
 
 - trait 메서드의 결과는 지역 변수가 잡을 수 없고('A method of the trait object returns a borrow. ...' 오류), 루프는

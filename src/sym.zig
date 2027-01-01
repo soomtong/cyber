@@ -1056,6 +1056,9 @@ pub const Func = struct {
     /// parameter, or into the memory of an element of such a list (`&self.es[0].items[0]`, `self.rows[0].span()`). A
     /// call marks only the outer lists (N-325).
     scope_inner: bool = false,
+    /// Whether, further, the list that owns the buffer of such a list is not marked either (`self.a[0].b[0].span()`,
+    /// a list in a vector inside an element). A span kept as it is needs only that owner marked (N-329).
+    scope_inner_deep: bool = false,
 
     pub fn destroy(self: *Func, alloc: std.mem.Allocator) void {
         if (self.deps) |deps| {

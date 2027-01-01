@@ -9748,6 +9748,8 @@ for 0..3 |i|:
 
 `os.rename(src, dst)` renames or moves a file or a directory, and replaces a file at `dst`. It does not cross file systems: there it returns `error.CrossesDevices`, and the way is to copy, then remove the original. On Windows, `rename` does not replace a directory, or a file that is read-only or open.
 
+On Windows, a path can be longer than 260 characters, as on other systems. The file functions of `os`, `os.disk_usage` and `os.watch` give a path of 248 characters or more, once it is made absolute, the `\\?\` prefix, as Go and Rust do. `os.chdir` takes such a path only when Windows allows long paths (the `LongPathsEnabled` registry setting, or the group policy "Enable Win32 long paths"): `cyber.exe` tells Windows that it can take them. The directory of a command (`os.cmd(...).dir(path)`) stays under 260 characters, since Windows does not start a program in a longer one. A name of more than 255 characters is `error.InvalidArgument` there, and `error.NameTooLong` on Linux and macOS.
+
 `os.copy_file(src, dst)` copies the contents of a file and creates or replaces `dst`. It does not copy the permissions or the times. A directory at `src` is the error `error.IsADirectory`, and the same file at both paths is `error.InvalidArgument`. Neither error changes `dst`:
 ```cy
 use os
@@ -9760,7 +9762,7 @@ print(os.read_file('notes.bak')!)           --> v2
 print(os.file_exists('notes.txt'))          --> false
 ```
 
-`os.rename_new(src, dst)` renames like `rename` but never replaces. When something is at `dst`, it returns `error.AlreadyExists` and changes nothing. The check and the rename are one step, so no other process can put a file there in between. A name that the file system takes for the same counts as there, such as `Notes.txt` for `notes.txt` on a macOS volume that ignores case. Asking `os.file_exists(dst)` first leaves a gap between the check and the rename:
+`os.rename_new(src, dst)` renames like `rename` but never replaces. When something is at `dst`, it returns `error.AlreadyExists` and changes nothing. The check and the rename are one step, so no other process can put a file there in between. A name that the file system takes for the same counts as there, such as `Notes.txt` for `notes.txt` on Windows or on a macOS volume that ignores case. Asking `os.file_exists(dst)` first leaves a gap between the check and the rename:
 ```cy
 fn keep(name str) -> !void:
     os.rename_new('draft.txt', name) !else |err|:

@@ -190,6 +190,7 @@
 - [os_error_names](project_os_error_names.md) — OS 오류의 표준 이름
 - [os_file_text_bytes](project_os_file_text_bytes.md) — `os` 파일 함수의 텍스트 · 바이트 이름
 - [os_files](project_os_files.md) — `os`: 파일 다루기 함수 보강
+- [windows_long_path](project_windows_long_path.md) — Windows의 260자 넘는 경로: `\\?\` 접두어와 `longPathAware` 매니페스트
 - [seq_access_args](project_seq_access_args.md) — `first` · `get(i)` · `count(pred)`, enum 값의 `name()`, `parse_args`의 `--`와 모르는 옵션(종료 코드 2)
 - [os_walk](project_os_walk.md) — `os.Dir.walk`: 깊이 우선 Walker
 - [net](project_net.md) — `net` · `http`: 네트워크 모듈

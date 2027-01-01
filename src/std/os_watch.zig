@@ -11,6 +11,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const stdx = @import("stdx");
 const C = @import("../capi.zig");
+const win_path = @import("win_path.zig");
 
 const os_tag = builtin.os.tag;
 const is_wasm = builtin.target.cpu.arch.isWasm();
@@ -825,8 +826,9 @@ const WinDir = struct {
     event: HANDLE,
     ov: Overlapped,
     buf: []align(4) u8,
-    /// The path of the directory in UTF-16, used to look up the path that a change names.
-    root16: []u16,
+    /// The path of the directory in UTF-16 with the `\\?\` prefix, used to look up the path that a change names: that
+    /// path can be over 260 units when the directory is not.
+    root16: [:0]u16,
     recursive: bool,
     /// A read is in flight.
     armed: bool,
@@ -834,17 +836,11 @@ const WinDir = struct {
     gone: bool,
 
     fn init(self: *WinDir, dir: []const u8, recursive: bool, fail: *Fail) FailError!void {
-        var wbuf: [32768]u16 = undefined;
-        const n = std.unicode.wtf8ToWtf16Le(&wbuf, dir) catch {
-            fail.* = .invalid_argument;
+        const root16 = win_path.prefixedW(gpa, dir, true) catch |err| {
+            fail.* = if (err == error.OutOfMemory) .out_of_memory else .invalid_argument;
             return error.Fail;
         };
-        if (n >= wbuf.len) {
-            fail.* = .invalid_argument;
-            return error.Fail;
-        }
-        wbuf[n] = 0;
-        const h = k32.CreateFileW(wbuf[0..n :0], FILE_LIST_DIRECTORY, SHARE_ALL, null, OPEN_EXISTING, FLAG_BACKUP_SEMANTICS | FLAG_OVERLAPPED, null);
+        const h = k32.CreateFileW(root16.ptr, FILE_LIST_DIRECTORY, SHARE_ALL, null, OPEN_EXISTING, FLAG_BACKUP_SEMANTICS | FLAG_OVERLAPPED, null);
         if (h == w.INVALID_HANDLE_VALUE) {
             fail.* = switch (k32.GetLastError()) {
                 2, 3 => .not_found,
@@ -852,23 +848,19 @@ const WinDir = struct {
                 267 => .not_a_directory,
                 else => .unknown,
             };
+            gpa.free(root16);
             return error.Fail;
         }
         const ev = k32.CreateEventW(null, .TRUE, .FALSE, null) orelse {
             _ = k32.CloseHandle(h);
+            gpa.free(root16);
             fail.* = .out_of_memory;
             return error.Fail;
         };
         const buf = gpa.alignedAlloc(u8, .@"4", buf_len) catch {
             _ = k32.CloseHandle(ev);
             _ = k32.CloseHandle(h);
-            fail.* = .out_of_memory;
-            return error.Fail;
-        };
-        const root16 = gpa.dupe(u16, wbuf[0..n]) catch {
-            gpa.free(buf);
-            _ = k32.CloseHandle(ev);
-            _ = k32.CloseHandle(h);
+            gpa.free(root16);
             fail.* = .out_of_memory;
             return error.Fail;
         };
@@ -939,11 +931,13 @@ const WinDir = struct {
     }
 
     fn isDir(self: *WinDir, name16: []const u16) error{OutOfMemory}!bool {
-        const full = try gpa.allocSentinel(u16, self.root16.len + 1 + name16.len, 0);
+        // A `\\?\` path keeps a doubled separator, so none is added after a root such as `C:\`.
+        const n_sep: usize = if (self.root16.len > 0 and self.root16[self.root16.len - 1] == '\\') 0 else 1;
+        const full = try gpa.allocSentinel(u16, self.root16.len + n_sep + name16.len, 0);
         defer gpa.free(full);
         @memcpy(full[0..self.root16.len], self.root16);
-        full[self.root16.len] = '\\';
-        @memcpy(full[self.root16.len + 1 ..], name16);
+        if (n_sep == 1) full[self.root16.len] = '\\';
+        @memcpy(full[self.root16.len + n_sep ..], name16);
         const attrs = k32.GetFileAttributesW(full.ptr);
         return attrs != 0xFFFFFFFF and attrs & 0x10 != 0;
     }

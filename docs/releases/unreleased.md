@@ -272,6 +272,10 @@
 
 ## 수정
 
+- Windows에서 260자가 넘는 경로가 'error.NotFound'였다. 이제 `os`의 파일 함수, `os.disk_usage`, `os.watch`가 Go · Rust처럼
+  긴 경로에 `\\?\` 접두어를 붙여 받는다. `cyber.exe`는 `longPathAware` 매니페스트를 달아 접두어를 받지 않는
+  `os.chdir`도 Windows의 긴 경로 설정이 켜져 있으면 받는다. `os.cmd(...).dir(path)`는 260자 아래여야 한다. 255자를
+  넘는 이름 하나는 'error.NotFound'가 아니라 'error.InvalidArgument'다. `docs/decisions/project_windows_long_path.md`.
 - Windows의 REPL이 파이프로 받은 입력에도 프롬프트 `> `를 찍었다. 이제 POSIX(linenoise)처럼 터미널일 때만 찍는다.
 - `if` · `switch` 식의 가지나 `?else`가 계산된 인덱스로 리스트 원소를 빌리고 지역 변수가 그것을 잡으면
   (`v := if (c) &ys[k + 1][0] else &ys[0][0]`) 표시가 빠져 해제된 메모리를 읽을 수 있었다(N-319). 이제 컴파일 오류다:

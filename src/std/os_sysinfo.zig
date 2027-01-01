@@ -8,6 +8,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const C = @import("../capi.zig");
+const win_path = @import("win_path.zig");
 
 const is_wasm = builtin.target.cpu.arch.isWasm();
 const os_tag = builtin.os.tag;
@@ -421,7 +422,8 @@ fn windowsInfo(alloc: std.mem.Allocator, op: Op, path: []const u8, out: []i64) !
             out[0] = clampInt(pmc.working_set_size);
         },
         .disk => {
-            const wpath = std.unicode.wtf8ToWtf16LeAllocZ(alloc, path) catch |err| switch (err) {
+            // A long path gets the `\\?\` prefix.
+            const wpath = win_path.prefixedW(alloc, path, false) catch |err| switch (err) {
                 error.OutOfMemory => return err,
                 // ERROR_INVALID_NAME
                 error.InvalidWtf8 => return 123,
@@ -437,7 +439,7 @@ fn windowsInfo(alloc: std.mem.Allocator, op: Op, path: []const u8, out: []i64) !
                 // `NotADirectory`, as on POSIX.
                 if (code != 267 or (path.len > 0 and std.fs.path.isSep(path[path.len - 1]))) return code;
                 const dir = std.fs.path.dirnameWindows(path) orelse ".";
-                const wdir = std.unicode.wtf8ToWtf16LeAllocZ(alloc, dir) catch |err| switch (err) {
+                const wdir = win_path.prefixedW(alloc, dir, false) catch |err| switch (err) {
                     error.OutOfMemory => return err,
                     error.InvalidWtf8 => return 123,
                 };

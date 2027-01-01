@@ -111,6 +111,7 @@ pub fn build(b: *std.Build) !void {
             .root_module = cli_mod,
         });
         setMainStack(exe);
+        setWin32Manifest(b, exe);
         exe.root_module.strip = strip;
         exe.root_module.addIncludePath(b.path("src"));
 
@@ -144,6 +145,7 @@ pub fn build(b: *std.Build) !void {
             .root_module = lsp_mod,
         });
         setMainStack(exe);
+        setWin32Manifest(b, exe);
         exe.root_module.strip = strip;
         // A document can use a module that binds a dynamic library, like a script run by the CLI.
         if (target.os.tag == .linux) {
@@ -283,6 +285,13 @@ const main_stack_size = 64 * 1024 * 1024;
 fn setMainStack(step: *std.Build.Step.Compile) void {
     if (step.rootModuleTarget().cpu.arch.isWasm()) return;
     step.stack_size = main_stack_size;
+}
+
+/// Embeds `src/cyber.manifest` in a Windows program: `longPathAware` lets it take paths over 260 characters where the
+/// system allows them.
+fn setWin32Manifest(b: *std.Build, step: *std.Build.Step.Compile) void {
+    if (step.rootModuleTarget().os.tag != .windows) return;
+    step.win32_manifest = b.path("src/cyber.manifest");
 }
 
 /// Makes a test step run at the same time as other steps. A run step that inherits stdio takes a global lock, so that

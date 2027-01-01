@@ -218,6 +218,63 @@ fn utf8ToUtf16Le(utf8 str) -> os.Error![]WCHAR:
     
     return result
 
+-- A path as a NUL-terminated UTF-16LE string for a Windows call that takes one. A path that is 248 units or more when
+-- it is absolute (the limit of `CreateDirectoryW`, under the 260 of `MAX_PATH`) is made absolute and gets the `\\?\`
+-- prefix, which the calls take up to 32767 units, as Go and Rust do. Another path goes as it is, and so does one that
+-- has a prefix already or that `GetFullPathNameW` refuses: the call that takes it then gives the error.
+fn pathToUtf16Le(path str) -> os.Error![]WCHAR:
+    path16 := utf8ToUtf16Le(path)!
+    if hasDevicePrefix(path16) or (path16.len() - 1 < 248 and isAbsolute16(path16)):
+        return path16
+    -- `GetFullPathNameW` does to the path what Windows does to one without the prefix: `/` becomes `\`, `.` and `..`
+    -- go away, and a relative path, which can be short while the directory it is in is long, is joined to the
+    -- current directory.
+    size := kernel32.GetFullPathNameW(path16.ptr, 0, none, none)
+    if size == 0:
+        return path16
+    full := []WCHAR(size, 0)
+    n := int(kernel32.GetFullPathNameW(path16.ptr, size, full.ptr, none))
+    -- `n >= size`: the current directory changed between the two calls.
+    if n == 0 or n >= int(size) or n < 248:
+        return path16
+    if hasDevicePrefix(full):
+        -- `//?/C:/...` comes back as `\\?\C:\...`, which Windows takes.
+        return full[0..n + 1]
+    bs := WCHAR(92)
+    if full[0] == bs and full[1] == bs:
+        -- `\\server\share\...` becomes `\\?\UNC\server\share\...`.
+        return prefixed16('\\\\?\\UNC', full[1..n + 1])
+    if full[1] == WCHAR(58) and full[2] == bs:
+        return prefixed16('\\\\?\\', full[0..n + 1])
+    return path16
+
+-- Whether `p` is `C:\...` or `\\server\...`, with `/` or `\`, which Windows does not join to the current directory.
+-fn isAbsolute16(p []WCHAR) -> bool:
+    if p.len() < 3:
+        return false
+    if p[1] == WCHAR(58):
+        return p.len() >= 4 and isSep16(p[2])
+    return isSep16(p[0]) and isSep16(p[1])
+
+-fn isSep16(c WCHAR) -> bool:
+    return c == WCHAR(92) or c == WCHAR(47)
+
+-- Whether `p` starts with `\\?\`, `\??\` or `\\.\`, which Windows does not change.
+-fn hasDevicePrefix(p []WCHAR) -> bool:
+    if p.len() < 5 or p[0] != WCHAR(92) or p[3] != WCHAR(92):
+        return false
+    q := WCHAR(63)
+    return (p[1] == WCHAR(92) and (p[2] == q or p[2] == WCHAR(46))) or (p[1] == q and p[2] == q)
+
+-- The ASCII `prefix` and then `rest`, which ends with its NUL.
+-fn prefixed16(prefix str, rest []WCHAR) -> []WCHAR:
+    out := []WCHAR(prefix.len() + rest.len(), 0)
+    for 0..prefix.len() |i|:
+        out[i] = WCHAR(prefix[i])
+    for 0..rest.len() |i|:
+        out[prefix.len() + i] = rest[i]
+    return out
+
 -- Convert UTF-16LE string to UTF-8
 -- Full Unicode implementation with surrogate pair support
 -- An unpaired surrogate is `error.InvalidArgument`, unlike in the WTF-16LE of Windows.
@@ -331,7 +388,7 @@ fn utf16LeToUtf8(utf16 []WCHAR) -> os.Error!str:
     return str(result)
 
 fn create_file(path str, truncate bool) -> os.Error!os.File:
-    path16 := utf8ToUtf16Le(path)!
+    path16 := pathToUtf16Le(path)!
     
     access := core.GENERIC_READ || core.GENERIC_WRITE
     share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE
@@ -365,7 +422,7 @@ fn create_file(path str, truncate bool) -> os.Error!os.File:
 
 -- Opens a file in `mode`. The file must exist, but `.append` creates it when it does not.
 fn open_file(path str, mode os.OpenMode) -> os.Error!os.File:
-    path16 := utf8ToUtf16Le(path)!
+    path16 := pathToUtf16Le(path)!
     access := switch mode:
         case .read       => core.GENERIC_READ
         case .write      => core.GENERIC_WRITE
@@ -414,7 +471,7 @@ fn getExePathWindows() -> os.Error!str:
 
 -- Check file access on Windows
 fn access_file(path str) -> os.Error!void:
-    path16 := utf8ToUtf16Le(path)!
+    path16 := pathToUtf16Le(path)!
     
     attrs := kernel32.GetFileAttributesW(path16.ptr)
     -- GetFileAttributesW returns INVALID_FILE_ATTRIBUTES (0xFFFFFFFF) on error
@@ -520,7 +577,7 @@ fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
         -- First call - initialize FindFirstFileW
         -- Use dir.path directly to avoid string copy/double-free issues
         pattern := dir.path + "\\*"
-        pattern16 := utf8ToUtf16Le(pattern)!
+        pattern16 := pathToUtf16Le(pattern)!
         handle := kernel32.FindFirstFileW(pattern16.ptr, &self.find_data)
         -- It fails with INVALID_HANDLE_VALUE, (HANDLE)-1.
         if as[int] handle == -1:
@@ -582,7 +639,7 @@ fn fileKindFromAttributes(attrs DWORD) -> os.FileKind:
 --| On Windows, we store the path for later use in FindFirstFileW.
 fn openDirWindows(path str, iterable bool) -> os.Error!os.Dir:
     -- Verify directory exists
-    path16 := utf8ToUtf16Le(path)!
+    path16 := pathToUtf16Le(path)!
     attrs := kernel32.GetFileAttributesW(path16.ptr)
     
     if attrs == DWORD(4294967295):  -- INVALID_FILE_ATTRIBUTES
@@ -719,7 +776,7 @@ fn getEnvAllWindows() -> ^Map[str, str]:
 --| files that others hold open can be opened, and `FILE_FLAG_BACKUP_SEMANTICS` lets it open a directory. For a file
 --| that is there but still cannot be opened, the info comes from its attributes, without `inode` and `device`.
 fn pathInfo(path str, follow bool) -> os.Error!os.FileInfo:
-    path16 := utf8ToUtf16Le(path)!
+    path16 := pathToUtf16Le(path)!
     share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE || core.FILE_SHARE_DELETE
     var flags DWORD = core.FILE_FLAG_BACKUP_SEMANTICS
     if !follow:
@@ -760,7 +817,7 @@ fn pathInfo(path str, follow bool) -> os.Error!os.FileInfo:
 --| the link shows (`PrintName`). When that name is empty, it is the name that the link resolves (`SubstituteName`),
 --| without its `\??\`.
 fn readLink(path str) -> os.Error!str:
-    path16 := utf8ToUtf16Le(path)!
+    path16 := pathToUtf16Le(path)!
     share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE || core.FILE_SHARE_DELETE
     handle := kernel32.CreateFileW(path16.ptr, 0, share, none, core.OPEN_EXISTING,
         core.FILE_FLAG_BACKUP_SEMANTICS || core.FILE_FLAG_OPEN_REPARSE_POINT, none)
@@ -815,7 +872,7 @@ fn readLink(path str) -> os.Error!str:
 --| link. Each `/` in the target becomes a `\`, because Windows cannot follow the link otherwise.
 fn symlink(target str, path str, target_is_dir bool) -> os.Error!void:
     target16 := utf8ToUtf16Le(target.replace('/', '\\'))!
-    path16 := utf8ToUtf16Le(path)!
+    path16 := pathToUtf16Le(path)!
     var flags DWORD = kernel32.SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
     if target_is_dir:
         flags = flags || kernel32.SYMBOLIC_LINK_FLAG_DIRECTORY
@@ -829,7 +886,7 @@ fn symlink(target str, path str, target_is_dir bool) -> os.Error!void:
 --| Sets or clears the read-only attribute of the file at `path`, or of what a link there points to. The file becomes
 --| read-only when `mode` has no owner write bit (`0o200`), as in Go. The other bits have no meaning on Windows.
 fn setMode(path str, mode int) -> os.Error!void:
-    path16 := utf8ToUtf16Le(path)!
+    path16 := pathToUtf16Le(path)!
     share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE || core.FILE_SHARE_DELETE
     -- A handle follows a link, where `SetFileAttributesW` would change the link itself.
     handle := kernel32.CreateFileW(path16.ptr, kernel32.FILE_READ_ATTRIBUTES || kernel32.FILE_WRITE_ATTRIBUTES, share, none,

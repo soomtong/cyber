@@ -265,8 +265,8 @@ fn copy_file(src_path str, dst_path str) -> Error!void:
         if dst_info |d|:
             if d.inode != 0 and d.inode == src_info.inode and d.device == src_info.device:
                 return error.InvalidArgument
-        src16 := windows.utf8ToUtf16Le(src_path)!
-        dst16 := windows.utf8ToUtf16Le(dst_path)!
+        src16 := windows.pathToUtf16Le(src_path)!
+        dst16 := windows.pathToUtf16Le(dst_path)!
         if kernel32.CopyFileW(src16.ptr, dst16.ptr, windows.FALSE) == windows.FALSE:
             return windows.fromWin32Error()
 
@@ -299,7 +299,7 @@ fn copy_file(src_path str, dst_path str) -> Error!void:
 --| Creates the directory at `path`.
 fn create_dir(path str) -> Error!void:
     #if meta.system() == .windows:
-        path16 := windows.utf8ToUtf16Le(path)!
+        path16 := windows.pathToUtf16Le(path)!
         if kernel32.CreateDirectoryW(path16.ptr, none) == windows.FALSE:
             return windows.fromWin32Error()
     #else:
@@ -1633,7 +1633,7 @@ fn open_dir(path str) -> Error!Dir:
 fn open_dir(path str, iterable bool) -> Error!Dir:
     #if meta.system() == .windows:
         -- Verify directory exists
-        path16 := windows.utf8ToUtf16Le(path)!
+        path16 := windows.pathToUtf16Le(path)!
         attrs := kernel32.GetFileAttributesW(path16.ptr)
         if attrs == kernel32.DWORD(4294967295):  -- INVALID_FILE_ATTRIBUTES
             return windows.fromWin32Error()
@@ -1839,7 +1839,7 @@ fn read_file_bytes(path str) -> Error![]byte:
 --| Removes an empty directory at `path`.
 fn remove_dir(path str) -> Error!void:
     #if meta.system() == .windows:
-        path16 := windows.utf8ToUtf16Le(path)!
+        path16 := windows.pathToUtf16Le(path)!
         if kernel32.RemoveDirectoryW(path16.ptr) == windows.FALSE:
             code := kernel32.GetLastError()
             attrs := windows.clearReadOnly(path16, code) ?else return windows.from_win32_error(int(code))
@@ -1929,7 +1929,7 @@ fn remove_dir_all(path str) -> Error!void:
 -- Removes a link without following it. On Windows a link to a directory is removed as a directory.
 -fn remove_link(path str) -> Error!void:
     #if meta.system() == .windows:
-        path16 := windows.utf8ToUtf16Le(path)!
+        path16 := windows.pathToUtf16Le(path)!
         attrs := kernel32.GetFileAttributesW(path16.ptr)
         if attrs != kernel32.DWORD(4294967295) and (attrs && win32.FILE_ATTRIBUTE_DIRECTORY) != 0:
             return remove_dir(path)
@@ -2013,7 +2013,7 @@ fn set_file_mode(path str, mode int) -> Error!void:
 --| Removes the file at `path`.
 fn remove_file(path str) -> Error!void:
     #if meta.system() == .windows:
-        path16 := windows.utf8ToUtf16Le(path)!
+        path16 := windows.pathToUtf16Le(path)!
         if kernel32.DeleteFileW(path16.ptr) == windows.FALSE:
             -- A read-only file, which POSIX removes when its directory can be written.
             code := kernel32.GetLastError()
@@ -2032,8 +2032,8 @@ fn remove_file(path str) -> Error!void:
 --| Across file systems it returns `error.CrossesDevices`. In that case, copy it and then remove the original.
 fn rename(src_path str, dst_path str) -> Error!void:
     #if meta.system() == .windows:
-        src16 := windows.utf8ToUtf16Le(src_path)!
-        dst16 := windows.utf8ToUtf16Le(dst_path)!
+        src16 := windows.pathToUtf16Le(src_path)!
+        dst16 := windows.pathToUtf16Le(dst_path)!
         if kernel32.MoveFileExW(src16.ptr, dst16.ptr, kernel32.MOVEFILE_REPLACE_EXISTING) == windows.FALSE:
             return windows.fromWin32Error()
     #else:
@@ -2045,14 +2045,14 @@ fn rename(src_path str, dst_path str) -> Error!void:
 --| Renames or moves the file or directory at `src_path` to `dst_path`, like `rename`, but never replaces. When
 --| something is at `dst_path`, it returns `error.AlreadyExists` and changes nothing. The check and the rename are one
 --| step, so another process cannot put a file there in between.
---| A name that the file system takes for the same (`A.txt` for `a.txt` on macOS) counts as there. When it is the file
---| itself, macOS renames it, so a change of case works, and Linux returns `error.AlreadyExists`.
+--| A name that the file system takes for the same (`A.txt` for `a.txt` on macOS and Windows) counts as there. When it
+--| is the file itself, macOS and Windows rename it, so a change of case works, and Linux returns `error.AlreadyExists`.
 --| A file system that cannot rename this way gives `error.InvalidArgument` on Linux (some network file systems) and
 --| `error.Unsupported` on macOS.
 fn rename_new(src_path str, dst_path str) -> Error!void:
     #if meta.system() == .windows:
-        src16 := windows.utf8ToUtf16Le(src_path)!
-        dst16 := windows.utf8ToUtf16Le(dst_path)!
+        src16 := windows.pathToUtf16Le(src_path)!
+        dst16 := windows.pathToUtf16Le(dst_path)!
         -- Without `MOVEFILE_REPLACE_EXISTING` it fails when the destination is there.
         if kernel32.MoveFileExW(src16.ptr, dst16.ptr, kernel32.DWORD(0)) == windows.FALSE:
             return windows.fromWin32Error()
@@ -2162,7 +2162,7 @@ fn set_file_mtime(path str, sec int, nsec int) -> Error!void:
     if nsec < 0 or nsec >= ns_per_s:
         return error.InvalidArgument
     #if meta.system() == .windows:
-        path16 := windows.utf8ToUtf16Le(path)!
+        path16 := windows.pathToUtf16Le(path)!
         share := win32.FILE_SHARE_READ || win32.FILE_SHARE_WRITE || win32.FILE_SHARE_DELETE
         -- `FILE_FLAG_BACKUP_SEMANTICS` opens a directory too.
         handle := kernel32.CreateFileW(path16.ptr, kernel32.FILE_WRITE_ATTRIBUTES, share, none, win32.OPEN_EXISTING,

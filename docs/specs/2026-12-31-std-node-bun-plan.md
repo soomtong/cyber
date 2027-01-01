@@ -209,11 +209,14 @@
 - 범위: `ws://` · `wss://` 연결(`tls` 위), 텍스트 · 바이너리 메시지, ping/pong, close. 서버 쪽은 백엔드 트랙에서 다룬다.
 - 메모: 프레임 크기 상한, 마스킹(클라이언트는 필수), 조각난 메시지 재조립, fiber 대기.
 
-### 4.7 PTY
+### 4.7 PTY (std 내장, 2027-01-02 결정)
 
 - Bun `Terminal`, Python `pty` · `pexpect`, Perl `Expect`, Rust `portable-pty`.
 - 범위: 의사 터미널로 프로그램 띄우기, 읽기 · 쓰기, 창 크기, `expect(pattern)`(`regex`) 보조.
 - 메모: POSIX `posix_openpt` · `forkpty`, Windows ConPTY. `os.cmd`와 프로세스 정리 규칙을 맞춘다.
+- 결정: PTY로 띄우기 · 읽기 · 쓰기 · `resize` · 종료 코드는 `os`(`os.cmd`)에 내장한다. spawn 내부(`setsid`,
+  `TIOCSCTTY`, ConPTY 속성)와 떼기 어렵고 의존성이 작다. `expect` 같은 대화 자동화 · VT 화면 에뮬레이션 · 녹화는
+  나중에 공식 패키지로.
 
 ### 4.8 `xml` (std 내장, 2027-01-02 결정)
 
@@ -281,6 +284,6 @@
 - [x] 4.4 `crypto` 확장(2027-01-01, 새 모듈, `project_std_crypto.md`. 비밀번호로 키 만들기는 남김)
 - [x] 4.5 DNS 질의(2027-01-01, 새 모듈 `dns`, `project_std_dns.md`. Windows 서버 목록은 Windows PC에서 확인 남음)
 - [x] 4.6 WebSocket 클라이언트
-- [ ] 4.7 PTY
+- [ ] 4.7 PTY(std 내장, `expect`는 나중에 패키지)
 - [ ] 4.8 `xml`(std 내장)
 - [ ] 4.9 S3(공식 패키지로 미룸, 패키지 시스템 논의 뒤)

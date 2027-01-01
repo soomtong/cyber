@@ -279,6 +279,9 @@
 
 ## 수정
 
+- Windows에서 `cyber fmt` · `cyber check` · `cyber test`가 `src/a`처럼 `/`로 준 디렉터리 아래에서 찾은 파일을
+  `src/a\b.cy`처럼 섞인 구분자로 찍었다. 이제 준 경로가 쓴 구분자를 따라 `src/a/b.cy`로 찍는다. 구분자가 없는 `.`은
+  시스템의 `\`를 쓴다.
 - Windows에서 260자가 넘는 경로가 'error.NotFound'였다. 이제 `os`의 파일 함수, `os.disk_usage`, `os.watch`가 Go · Rust처럼
   긴 경로에 `\\?\` 접두어를 붙여 받는다. `cyber.exe`는 `longPathAware` 매니페스트를 달아 접두어를 받지 않는
   `os.chdir`도 Windows의 긴 경로 설정이 켜져 있으면 받는다. `os.cmd(...).dir(path)`는 260자 아래여야 한다. 255자를

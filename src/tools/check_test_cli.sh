@@ -6,8 +6,12 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root" || exit 1
 cyber=${1:-zig-out/bin/cyber}
 R=src/test/runner
+# On Windows (Git Bash) the trace has the path as `C:\dir\file.cy`: its `\` are taken as `/` and the root is
+# also taken out as `pwd -W` gives it.
+wroot=$(pwd -W 2>/dev/null || pwd)
+[ -n "$wroot" ] || wroot=$root
 clean() {
-  sed -E -e "s#$root/##g" -e 's/[0-9]+(\.[0-9]+)? (ns|µs|ms|s)\)/T)/g'
+  sed -E -e '/^ +at /s#\\#/#g' -e "s#$root/##g" -e "s#$wroot/##g" -e 's/[0-9]+(\.[0-9]+)? (ns|µs|ms|s)\)/T)/g'
 }
 fail=0
 check() {

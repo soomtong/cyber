@@ -251,7 +251,11 @@ fn runFile(alloc: std.mem.Allocator, exe: []const u8, file: []const u8, env: *co
     const io = stdx.io();
     var out: Output = .{ .file = file, .token = token };
     defer out.buf.deinit(alloc);
-    if (eager_header) try out.header(alloc);
+    if (eager_header) {
+        try out.header(alloc);
+        // Written now, so that a compile error or a panic on standard error comes after the path.
+        try out.flush(alloc);
+    }
 
     // A name without a directory could be taken for a command of `cyber` (`fmt`, `check`, `test`).
     const arg = if (std.fs.path.isAbsolute(file) or std.mem.startsWith(u8, file, "./") or std.mem.startsWith(u8, file, "../"))

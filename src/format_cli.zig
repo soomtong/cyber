@@ -1,6 +1,7 @@
 //! `cyber fmt`. A thin shell over `format.zig`.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const stdx = @import("stdx");
 const format = @import("format.zig");
 
@@ -173,14 +174,14 @@ pub fn collectFiles(alloc: std.mem.Allocator, dir_path: []const u8, files: *std.
         switch (entry.kind) {
             .file => {
                 if (std.mem.endsWith(u8, entry.name, ".cy")) {
-                    const file = try std.fs.path.join(alloc, &.{ dir_path, entry.name });
+                    const file = try joinLike(alloc, dir_path, entry.name);
                     errdefer alloc.free(file);
                     try files.append(alloc, file);
                 }
             },
             .directory => {
                 if (!skipDir(entry.name)) {
-                    const subdir = try std.fs.path.join(alloc, &.{ dir_path, entry.name });
+                    const subdir = try joinLike(alloc, dir_path, entry.name);
                     errdefer alloc.free(subdir);
                     try subdirs.append(alloc, subdir);
                 }
@@ -192,6 +193,19 @@ pub fn collectFiles(alloc: std.mem.Allocator, dir_path: []const u8, files: *std.
     for (subdirs.items) |subdir| {
         try collectFiles(alloc, subdir, files, num_failed);
     }
+}
+
+/// Joins `dir` and `name` with the separator that `dir` already uses, so that `cyber test src/a` prints
+/// `src/a/b_test.cy` on Windows, not `src/a\b_test.cy`. A directory without one, as `.`, takes the separator of the
+/// system.
+fn joinLike(alloc: std.mem.Allocator, dir: []const u8, name: []const u8) ![]u8 {
+    if (dir.len == 0) return alloc.dupe(u8, name);
+    if (std.fs.path.isSep(dir[dir.len - 1])) return std.mem.concat(alloc, u8, &.{ dir, name });
+    var sep: u8 = std.fs.path.sep;
+    if (builtin.os.tag == .windows) {
+        if (std.mem.lastIndexOfAny(u8, dir, "/\\")) |i| sep = dir[i];
+    }
+    return std.mem.concat(alloc, u8, &.{ dir, &.{sep}, name });
 }
 
 fn reportIoError(state: *State, path: []const u8, err: anyerror) void {

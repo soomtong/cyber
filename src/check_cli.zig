@@ -115,7 +115,7 @@ const Files = struct {
     }
 
     /// The key of `path` in `seen`: on Windows `path` with `/` for each `\`, elsewhere a copy. On Windows a searched
-    /// directory gives `src\a.cy` for a file that an argument names as `src/a.cy`.
+    /// directory given as `src\` gives `src\a.cy` for a file that an argument names as `src/a.cy`.
     fn seenKey(alloc: std.mem.Allocator, path: []const u8) ![]u8 {
         const key = try alloc.dupe(u8, path);
         if (builtin.os.tag == .windows) std.mem.replaceScalar(u8, key, '\\', '/');

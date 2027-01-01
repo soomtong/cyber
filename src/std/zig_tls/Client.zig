@@ -1,6 +1,7 @@
 //! Vendored from the standard library of Zig 0.17.1 (`lib/std/crypto/tls/Client.zig`), MIT License, Copyright (c) Zig contributors.
 //! Its imports use the vendored `Certificate.zig`, `Options.server_name` sends SNI apart from the verification of
-//! the host, and an issuer that the server sends must be a CA; the changes are marked `Cyber:` (`docs/decisions/project_tls.md`).
+//! the host, an issuer that the server sends must be a CA, and roots of the caller's own never fall to the system's
+//! trust on Windows; the changes are marked `Cyber:` (`docs/decisions/project_tls.md`).
 
 const builtin = @import("builtin");
 const native_endian = builtin.cpu.arch.endian();
@@ -112,6 +113,10 @@ pub const Options = struct {
             io: std.Io,
             lock: *std.Io.RwLock,
             bundle: *Certificate.Bundle,
+            /// Cyber: whether `bundle` holds the system's roots. Only then may a chain that it does not sign go to the
+            /// system's trust on Windows (`tryDownloadRootCert`), which also replaces `bundle` with the system's roots.
+            /// Roots of the caller's own would otherwise pin nothing.
+            system: bool = true,
         },
     },
     write_buffer: []u8,
@@ -713,8 +718,13 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                         }
 
                         // Cyber: the one Certificate message ended without a trusted root. Only Windows may still ask
-                        // the system (below); elsewhere the chain fails now.
+                        // the system (below), and only for the system's roots; elsewhere, or for roots of the caller's
+                        // own, the chain fails now.
                         if (Certificate.Chain == void) return error.TlsCertificateNotVerified;
+                        switch (options.ca) {
+                            .bundle => |ca| if (!ca.system) return error.TlsCertificateNotVerified,
+                            else => {},
+                        }
 
                         if (Certificate.Chain != void) {
                             certs_decoder = certs;
@@ -1711,6 +1721,8 @@ fn tryDownloadRootCert(chain: *Certificate.Chain, options: *const Options) !void
     if (Certificate.Chain != void) switch (options.ca) {
         else => {},
         .bundle => |ca| {
+            // Cyber: roots of the caller's own never fall to the system's trust.
+            if (!ca.system) return error.TlsCertificateNotVerified;
             chain.verify(options.realtime_now) catch |err| switch (err) {
                 error.Unexpected => return error.TlsCertificateNotVerified,
                 else => |e| return e,

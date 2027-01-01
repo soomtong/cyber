@@ -11,7 +11,6 @@
 //!   asks for more.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const cy = @import("../cyber.zig");
 const C = @import("../capi.zig");
 const tls = std.crypto.tls;
@@ -122,7 +121,9 @@ const Session = struct {
             .ca = switch (s.verify) {
                 .none => .no_verification,
                 else => if (s.own_roots) |*b|
-                    .{ .bundle = .{ .gpa = gpa, .io = io(), .lock = &s.own_lock, .bundle = b } }
+                    // Roots of its own never fall to the system's trust, which Windows would ask for a chain that
+                    // they do not sign (`tryDownloadRootCert`).
+                    .{ .bundle = .{ .gpa = gpa, .io = io(), .lock = &s.own_lock, .bundle = b, .system = false } }
                 else
                     .{ .bundle = .{ .gpa = gpa, .io = io(), .lock = &roots_lock, .bundle = &roots } },
             },
@@ -202,17 +203,15 @@ fn fail(t: *cy.Thread, s: *Session, ret: *RawStep, err: anyerror) !C.Ret {
 }
 
 /// `fn new_(host [&]byte, verify int, has_roots bool, roots [&]byte) -> int`: a session for `host`. With `has_roots`,
-/// `roots` is PEM text of the roots to trust instead of the system's. Returns 0 when the roots do not load or cannot
-/// be kept to (the error is not kept).
+/// `roots` is PEM text of the roots to trust instead of the system's. Returns 0 when the roots do not load (the error is
+/// not kept).
 fn new(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const host = t.param(cy.heap.Span).items(u8);
     const verify: Verify = @enumFromInt(t.param(i64));
     const has_roots = t.param(bool);
     const pem = t.param(cy.heap.Span).items(u8);
-    // On Windows a chain that the roots given do not sign goes to the system's trust, which would also replace the
-    // roots of the session (`tryDownloadRootCert`). Roots of its own would then pin nothing.
-    if (!supported or (has_roots and verify != .none and builtin.os.tag == .windows)) {
+    if (!supported) {
         ret.* = 0;
         return C.RetOk;
     }

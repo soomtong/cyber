@@ -43,8 +43,12 @@ Supabase 등)는 TLS가 사실상 필수다. `net.Conn`의 읽기는 Cyber 쪽 �
 ## 보안 리뷰로 고친 것 (2026-12-31)
 
 - Windows에서 직접 준 루트로 검증이 실패하면 Zig가 OS 신뢰(`Certificate.Chain`)로 넘어가고, 세션의 루트 묶음을 시스템
-  것으로 바꾼다(`tryDownloadRootCert`). 고정한 CA가 아무것도 고정하지 못하므로 Windows에서 직접 준 루트는
-  `error.Unsupported`다. 다른 OS에는 그 경로가 없다(`Chain`이 `void`).
+  것으로 바꾼다(`tryDownloadRootCert`). 고정한 CA가 아무것도 고정하지 못하므로 처음에는 Windows에서 직접 준 루트를
+  `error.Unsupported`로 막았다. 다른 OS에는 그 경로가 없다(`Chain`이 `void`).
+  - 2027-01-01 Windows 빌드 확인 때 바꿨다: 사본의 `Options.ca.bundle`에 `system`(기본 `true`)을 더하고, 직접 준 루트는
+    `system = false`로 넘긴다. 그러면 Certificate 메시지 끝에서 신뢰 루트에 닿지 않은 체인이 다른 OS처럼 바로
+    `TlsCertificateNotVerified`이고, `tryDownloadRootCert`도 시스템 신뢰를 묻지 않는다. Windows에서도 직접 준 루트로 CA를
+    고정한다(`modules/tls.cy`의 체인 시험이 Windows에서도 돈다).
 - 빈 `roots`가 시스템 루트로 넘어가던 것: 루트를 줬는지를 따로 넘겨, 인증서가 없으면 `error.Unsupported`다.
 - `decrypt`가 소비한 앞부분을 `src`가 비었을 때만 지워, 레코드가 늘 반쯤 걸쳐 오면 끝없이 자랐다. 이제 부를 때마다 앞으로
   당긴다(`in`의 버퍼는 따로 복사한 것이라 안전하다).

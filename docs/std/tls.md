@@ -47,8 +47,8 @@ A certificate that is not trusted, has expired or names another host is `error.C
 hidden from onlookers, not from a server in the middle.
 
 The system's roots load once, at the first session that needs them. `roots` without a certificate is
-`error.Unsupported`, never the system's roots. Windows does not take roots of its own yet: a chain that they do not sign
-would fall to the system's trust there. TLS 1.2 takes only servers with RSA certificates
+`error.Unsupported`, never the system's roots. A chain that roots of its own do not sign fails, on Windows too, where
+a chain that the system's roots do not sign goes on to the system's trust. TLS 1.2 takes only servers with RSA certificates
 (ECDHE-RSA). There are no client certificates: a server that asks for one,
 as MySQL does, gets an empty Certificate message, which it takes unless it requires one. There is no session resumption
 and no ALPN.

@@ -237,8 +237,9 @@
   `pg.Pool`에서 연결을 빌리고 오류는 모두 JSON(400 · 404 · 405 · 422, DB가 답하지 않으면 503, 로그에 SQLSTATE)이다.
   `DATABASE_URL`을 읽는다. 매뉴얼 "HTTP server"의 systemd 템플릿에 `EnvironmentFile`과 `SIGTERM` 설명을 더했다.
 - 새 모듈 `tls`: 소켓 없이 바이트로 도는 TLS 1.3 · 1.2 클라이언트 세션(`tls.client(host, opts)`, `handshake` · `encrypt` ·
-  `decrypt`). 검증은 `.full` · `.ca` · `.none`, 루트는 시스템 것 또는 PEM(`roots`). `docs/decisions/project_tls.md`. 깨진 인증서는 panic이
+  `decrypt`). 검증은 `.full` · `.ca` · `.none`, 루트는 시스템 것 또는 PEM(`roots`). PEM 루트가 서명하지 않은 체인은 Windows에서도 시스템 신뢰로 넘어가지 않고 실패한다. `docs/decisions/project_tls.md`. 깨진 인증서는 panic이
   아니라 `error.Certificate`다(Zig의 TLS 클라이언트와 인증서 파서를 `src/std/zig_tls/`에 두고 DER 읽기에 경계 검사를 넣음).
+  Windows의 정적 `libcyber`를 링크하는 C 호스트는 `ws2_32`와 함께 `crypt32`도 링크한다(시스템 루트와 시스템 신뢰).
   서버가 보낸 중간 인증서와 루트는 CA여야 한다(basicConstraints · keyUsage · pathLen · extKeyUsage, 버전 1 루트와 서버 인증서를 그대로
   루트로 준 경우는 예외). leaf의 extKeyUsage에 serverAuth가 없거나, 적용하지 않는 임계 확장이 있거나, 발급자에
   nameConstraints가 있으면(임계 여부와 상관없이) `error.Certificate`다. `.none`은 이런 검사를 하지 않는다. 서버가 정한 RSA 서명 길이, PSS 키 길이,

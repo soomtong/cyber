@@ -17,7 +17,7 @@ type TlsError error:
     case Alert
     --| The bytes from the server do not fit TLS, or the session cannot go on.
     case Protocol
-    --| TLS is not available on this platform, or the roots that were given do not load or cannot be kept to.
+    --| TLS is not available on this platform, or the roots that were given do not load.
     case Unsupported
 
 type Error = TlsError
@@ -35,7 +35,7 @@ type Verify enum:
 type Options:
     verify Verify = .full
     --| PEM text of the roots to trust instead of the system's, such as the CA of a database service. Text without a
-    --| certificate is `error.Unsupported`, never the system's roots. Windows does not take roots of its own yet.
+    --| certificate is `error.Unsupported`, never the system's roots.
     roots  ?str = none
 
 --| A step of the handshake: the bytes to send now, and whether the handshake ended.

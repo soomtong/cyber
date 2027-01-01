@@ -626,7 +626,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 const global_created = c.alias_global_created.items.len;
                 var iterable_init = try c.semaExpr(stmt.iterable, .{});
                 const iter_ir = iterable_init.ir;
-                const branch_iter = try cy.sema_alias.markLoopBranches(c, iterable_init.ir, created, global_created);
+                const branch_iter = try cy.sema_alias.markLoopBranches(c, iterable_init.ir, created, global_created, iterable_n);
                 mark_global: {
                     // The loop iterates what a global list or map holds (`for M['a'].span() |x|:`, N-49). The body can
                     // change the global by its name, so the global is marked while the loop runs. There is no place

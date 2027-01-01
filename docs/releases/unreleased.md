@@ -351,6 +351,8 @@
   인자가 코드를 돌리면(`gi(if (k == 1) &xs[0].ns[0] else &d, clob())`) '... but a later argument of this call could
   change the place before the call gets the borrow. ...' 오류이고, 갈래의 계산 인덱스(`&yy[k + 0][0].ns[0]`)는 지역
   변수처럼 오류다.
+- 가지 식이 주는 원소 필드 span을 도는 루프(`for (if (k == 0) xs[0].ns.span() else d.span()) |v|`)가 `xs`를 표시하지
+  않아 본문이 사본으로 원소를 바꾸면 해제된 메모리를 읽던 구멍을 막았다(N-338). 돈 갈래의 바깥 리스트만 표시한다.
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안
   리스트로 빌리는 결과는 지역 변수처럼 '`t.g()` can borrow into a list inside an element ..., so the borrow cannot be

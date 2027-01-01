@@ -3082,7 +3082,7 @@ pub fn collectCaptureMarks(c: *cy.Chunk, control: *SwitchControl, place: *ir.Exp
     // The other values of a literal beside a branch value (`Q{a: if (c) &k else &j, b: &h.xs[0]}`).
     try markLiteralBorrows(c, control.expr, evaluated);
     if (readsBranchResult(c, control.expr, created, 0)) {
-        if (!evaluated) _ = try markLoopBranches(c, control.expr, created, global_created);
+        if (!evaluated) _ = try markLoopBranches(c, control.expr, created, global_created, control.node);
         return;
     }
     try markScopeCalls(c, control.expr, evaluated);
@@ -3284,11 +3284,19 @@ fn globalOfPlace(place: *ir.Expr) ?*ir.Expr {
 /// (`for (if (c) hh.items() else ...) |x|:`, N-48). Such an iterable is read out of a hidden local. `created` is the
 /// length of `Chunk.alias_created` before the iterable.
 /// Returns whether the iterable is such a value.
-pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global_created: usize) !bool {
+pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global_created: usize, node: *ast.Node) !bool {
     // This includes a value read through the branch value (`(if ...)[0..]`, `(if ...).span()`, `(if ...)[0].tags`,
     // N-49).
     // A branch whose place cannot be marked again (`for (if (c) &ys[k + 1][0] else ...).ns |&v|`, N-320).
     if (placeLocalRoot(iterable)) |local| try checkBranchIndexes(c, local);
+    // The lists that hold the places of the branches, which the iterator reads (`for (if (k == 0) xs[0].ns.span() else
+    // ys.span()) |v|`, N-338), as for a loop over the place itself (`markOuterSlices`). The cases of a `switch` are
+    // N-340.
+    if (c.alias_mark_sink == null) {
+        if (placeLocalRoot(iterable)) |local| {
+            if (branchLocalOf(c, local) != null) try markBranchOuterSlices(c, local, node);
+        }
+    }
     if (!readsBranchResult(c, iterable, created, 0)) return false;
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
@@ -7011,6 +7019,41 @@ fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     }
     if (c.alias_mark_sink == null) {
         if (try borrowedSlot(c, cur, node)) |range| _ = try markRange(c, range, false, false, node, null);
+    }
+}
+
+/// `markOuterSlices` of the value of a branch expression `val`: the lists that hold the places of its branches, each
+/// when its branch ran (`guardRange`), for the loop (N-338).
+fn markBranchOuterSlices(c: *cy.Chunk, val: *ir.Expr, node: *ast.Node) !void {
+    var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer places.deinit(c.alloc);
+    try collectBranchPlaces(c, val, false, node, &places);
+    var marked: std.ArrayListUnmanaged(struct { slice: *ir.Expr, cond: BranchCond }) = .empty;
+    defer marked.deinit(c.alloc);
+    for (places.items) |place| {
+        var cur = place.place;
+        while (try sliceOfPlace(c, cur)) |slice| {
+            if (try behindRef(c, cur)) break;
+            cur = slice;
+            if (!slicePath(c, slice, null)) continue;
+            // A local of a branch (a capture) ended with its block, so the path cannot be read for the loop.
+            if (!pathLocalsLive(c, slice, 0)) {
+                return c.reportErrorFmt("`{}` borrows into the elements of a list through a local of a branch that has ended, so the borrow cannot be checked while the loop runs. Keep the value of the branch expression in a local first.", &.{v(c.nodeString(slice.node))}, slice.node);
+            }
+            const guarded = c.alias_mark_sink == null and condUsable(c, place.cond);
+            const cond: BranchCond = if (guarded) place.cond else .{};
+            if (for (marked.items) |m| {
+                if (samePath(m.slice, slice) and (m.cond.mask == 0 or (guarded and sameCond(m.cond, cond)))) break true;
+            } else false) continue;
+            try marked.append(c.alloc, .{ .slice = slice, .cond = cond });
+            if (!guarded) {
+                _ = try markSliceBuffer(c, slice, false, false, false, node, null);
+                continue;
+            }
+            var range = try sliceBufferArgs(c, slice, false, node);
+            range = try guardRange(c, range, place.cond, false, node);
+            _ = try markRange(c, range, false, false, node, null);
+        }
     }
 }
 

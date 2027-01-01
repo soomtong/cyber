@@ -2096,7 +2096,9 @@ borrows (`v := &inner(&ys[k + 1][0]).*`). The paths of a branch expression are r
 ran: `o := if (i < 1) &xs[i][0] else &d` with `i` 9 does not read `xs[9]`, and a map entry of a branch
 (`&(if (m.contains(key)) &m[key] else &zs)[0].ns[0]`) is looked up only when that branch ran. The same holds for a
 branch expression passed straight to a call (`g(if (b) &xs[i].ns[0] else &d)`), which marks the lists of the branch
-that ran while the call runs, and for one lent to a `scope` call (`v := &first(if (k == 0) &a else &b).ns[0]`). A branch of an `if` or a `switch` expression or of `?else` that borrows an
+that ran while the call runs, for one lent to a `scope` call (`v := &first(if (k == 0) &a else &b).ns[0]`), and for
+a loop over the value of a branch (`for (if (k == 0) xs[0].ns.span() else d.span()) |v|` marks `xs` only when the first
+branch ran). A branch of an `if` or a `switch` expression or of `?else` that borrows an
 element of an inner list at a computed index cannot be kept in a local, since the index of the branch that did not run
 is not known (a computed index of the outermost list, `&zs[k + 1].ns[0]`, is fine):
 `v := if (c) &ys[k + 1][0] else &ys[0][0]` is the error '`&ys[k + 1][0]` borrows into the elements of a list in a
@@ -6823,6 +6825,10 @@ These rules apply to borrows that a local or a statement keeps:
     - The same goes for the value of an `if` or `switch` expression or of `?else`
       (`take(if (c) &h.xs[0] else first(&h), grow(h2))`), and for a borrow inside a struct argument
       (`takep(P{p: &h.xs[0], k: 1}, grow(h2))`).
+    - A branch expression that borrows into the elements of a list is computed before the arguments after it too, so
+      a later argument that calls is an error: `gi(if (k == 1) &xs[0].ns[0] else &d, clob())` is '`if (k == 1)
+      &xs[0].ns[0] else &d` borrows into the elements of a list from a branch expression, but a later argument of this
+      call could change the place before the call gets the borrow. ...'.
     - A borrow `&h.xs[0]` as an argument by itself is taken after the other arguments, so it does not have this problem.
     - Any later call that can run code of the program counts, even one that does not change the place
       (`cmp(first(&h), first(&h2))`): keep the first result in a local first.

@@ -176,7 +176,7 @@
 - [std_ndarray_survey](project_std_ndarray_survey.md) [검토] — numpy · Rust `ndarray` · Zig · Arraymancer 비교, 언어 준비 상태(2026-12-21 준비 끝)
 - [std_gap_js_numpy](project_std_gap_js_numpy.md) [검토] — JavaScript · Node/Bun · numpy 대비 빠진 API, 끝 두 절에 Node v26 · Bun v1.5 재검토(2026-12-31)
 - [janet_api_review](project_janet_api_review.md) [검토] — Janet API에서 참고할 모듈 · 기능
-- [os_cmd](project_os_cmd.md) — `os.cmd`: 명령을 값으로
+- [os_cmd](project_os_cmd.md) — `os.cmd`: 명령을 값으로, `os.which`와 `PATH` 찾기
 - [os_error_names](project_os_error_names.md) — OS 오류의 표준 이름
 - [os_file_text_bytes](project_os_file_text_bytes.md) — `os` 파일 함수의 텍스트 · 바이트 이름
 - [os_files](project_os_files.md) — `os`: 파일 다루기 함수 보강

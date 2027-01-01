@@ -160,6 +160,48 @@ fn run_all() -> !void:
     t.eq(error.IsADirectory, os.cmd({'echo'}).stdout_file(tmp).run().unwrap_error())
     t.eq(error.InvalidArgument, os.cmd({'echo'}).stdout_file('').run().unwrap_error())
     t.eq(error.InvalidArgument, os.cmd({'echo'}).stderr_file('a\x00b').run().unwrap_error())
+
+    -- which(): what `cmd` runs, from `PATH` as it is now.
+    sh := os.which('sh').?
+    t.assert(sh.starts_with('/') and sh.ends_with('/sh'))
+    t.eq('/bin/sh', os.which('/bin/sh').?)
+    t.eq(true, os.which('no-such-program-xyz') == none)
+    t.eq(true, os.which('') == none)
+    t.eq(true, os.which('a\x00b') == none)
+    t.eq(true, os.which(tmp) == none)
+    t.eq(true, os.which(out) == none)
+    for {'a', 'b', 'c', 'rel'} |dir|:
+        os.create_dir(tmp + '/' + dir)!
+    os.write_file(tmp + '/a/cy-tool', '#!/bin/sh\necho a\n')!
+    os.write_file(tmp + '/b/cy-tool', '#!/bin/sh\necho b\n')!
+    os.write_file(tmp + '/a/cy-plain', '#!/bin/sh\necho plain\n')!
+    os.create_dir(tmp + '/a/cy-dir')!
+    os.write_file(tmp + '/b/cy-dir', '#!/bin/sh\necho dir\n')!
+    os.write_file(tmp + '/rel/cy-rel', '#!/bin/sh\necho rel\n')!
+    os.cmd({'chmod', '+x', tmp + '/a/cy-tool', tmp + '/b/cy-tool', tmp + '/b/cy-dir', tmp + '/rel/cy-rel'}).run()!
+    old_path := os.get_env('PATH').?
+    -- Empty entries are skipped, and the first directory that has it wins. A directory of the name is passed over,
+    -- and so is a file that may not be executed.
+    os.set_env('PATH', '::%{tmp}/a:%{tmp}/b:rel:%{old_path}')!
+    t.eq(tmp + '/a/cy-tool', os.which('cy-tool').?)
+    t.eq('a\n', os.cmd({'cy-tool'}).read()!)
+    t.eq(tmp + '/b/cy-dir', os.which('cy-dir').?)
+    t.eq('dir\n', os.cmd({'cy-dir'}).read()!)
+    t.eq(true, os.which('cy-plain') == none)
+    t.eq(error.PermissionDenied, os.cmd({'cy-plain'}).run().unwrap_error())
+    -- A relative entry is taken in the directory that the program starts in.
+    t.eq(true, os.which('cy-rel') == none)
+    t.eq('rel\n', os.cmd({'cy-rel'}).dir(tmp).read()!)
+    t.eq(error.NotFound, os.cmd({'cy-rel'}).run().unwrap_error())
+    -- A name with a `/` is a path: no lookup.
+    t.eq(true, os.which('a/cy-tool') == none)
+    t.eq('a\n', os.cmd({'a/cy-tool'}).dir(tmp).read()!)
+    os.set_env('PATH', '%{tmp}/b')!
+    t.eq('b\n', os.cmd({'cy-tool'}).read()!)
+    t.eq(error.NotFound, os.cmd({'sh', '-c', 'true'}).run().unwrap_error())
+    os.set_env('PATH', old_path)!
+    t.eq(sh, os.which('sh').?)
+
     os.cmd({'rm', '-r', tmp}).run()!
 
     -- start(): the stdout of the last stage a line at a time, while the command runs.
@@ -262,6 +304,63 @@ fn start_and_drop() -> !str:
 fn in_thread(word str) -> str:
     return os.cmd({'/bin/echo', word}).pipe(os.cmd({'tr', 'a-z', 'A-Z'})).read() !else 'failed'
 
+-- os.which and the PATH lookup of os.cmd on Windows.
+fn run_windows() -> !void:
+    -- os.which and os.cmd PATH lookup on Windows.
+    cmd_exe := os.which('cmd').?
+    t.assert(cmd_exe.lower().ends_with('\\cmd.exe'))
+    t.eq(cmd_exe, os.which('cmd.exe').?)
+    t.eq(true, os.which('no-such-program-xyz') == none)
+
+    tmp := os.get_env('TEMP').? + '\\cy-which-test'
+    _ = os.cmd({'cmd', '/c', 'rmdir', '/s', '/q', tmp}).run_status()!
+    os.create_dir(tmp)!
+    os.create_dir(tmp + '\\rel')!
+    os.write_file(tmp + '\\cy-tool.bat', '@echo tool\r\n')!
+    os.write_file(tmp + '\\cy-two.bat', '@echo bat\r\n')!
+    os.write_file(tmp + '\\cy-two.cmd', '@echo cmd\r\n')!
+    os.write_file(tmp + '\\cy-noext', '@echo noext\r\n')!
+    os.write_file(tmp + '\\rel\\cy-rel.bat', '@echo rel\r\n')!
+    -- A program in the current directory only.
+    os.write_file('cy-cwd.bat', '@echo cwd\r\n')!
+
+    old_path := os.get_env('PATH').?
+    os.set_env('PATH', ';;%{tmp};rel;%{old_path}')!
+    t.eq(tmp + '\\cy-tool.bat', os.which('cy-tool').?)
+    t.eq('tool', os.cmd({'cy-tool'}).read()!.trim())
+    t.eq(tmp + '\\cy-tool.bat', os.which('cy-tool.bat').?)
+
+    -- PATHEXT order.
+    os.set_env('PATHEXT', '.COM;.EXE;.BAT;.CMD')!
+    t.eq(tmp + '\\cy-two.bat', os.which('cy-two').?)
+    t.eq('bat', os.cmd({'cy-two'}).read()!.trim())
+    os.set_env('PATHEXT', '.CMD;.BAT;.EXE')!
+    t.eq(tmp + '\\cy-two.cmd', os.which('cy-two').?)
+    t.eq('cmd', os.cmd({'cy-two'}).read()!.trim())
+    t.eq(true, os.which('cy-noext') == none)
+    -- An extension that can be run is taken as it is, whatever PATHEXT holds.
+    os.set_env('PATHEXT', '.EXE')!
+    t.eq(tmp + '\\cy-two.bat', os.which('cy-two.bat').?)
+    os.set_env('PATHEXT', '.COM;.EXE;.BAT;.CMD')!
+
+    -- The current directory is not looked in first.
+    t.eq(true, os.which('cy-cwd') == none)
+    t.eq(error.NotFound, os.cmd({'cy-cwd'}).run().unwrap_error())
+    t.eq('cwd', os.cmd({'.\\cy-cwd.bat'}).read()!.trim())
+
+    -- A relative entry is taken in `dir`.
+    t.eq(true, os.which('cy-rel') == none)
+    t.eq('rel', os.cmd({'cy-rel'}).dir(tmp).read()!.trim())
+
+    -- PATH that set_env removed.
+    os.set_env('PATH', tmp)!
+    t.eq(error.NotFound, os.cmd({'cmd', '/c', 'echo'}).run().unwrap_error())
+    os.set_env('PATH', old_path)!
+    t.eq(cmd_exe, os.which('cmd').?)
+
+    os.remove_file('cy-cwd.bat')!
+    os.cmd({'cmd', '/c', 'rmdir', '/s', '/q', tmp}).run()!
+
 if meta.system() != .windows:
     run_all()!
     -- From a spawned thread.
@@ -269,5 +368,7 @@ if meta.system() != .windows:
     b := spawn in_thread('two')
     t.eq('ONE\n', a.await())
     t.eq('TWO\n', b.await())
+else:
+    run_windows()!
 
 --cytest: pass

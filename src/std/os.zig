@@ -39,6 +39,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"_fd_unguard",    zErrFunc(fdUnguard)},
     .{"_args",          zErrFunc(_args)},
     .{"_hostname",      zErrFunc(hostname)},
+    .{"_which",         zErrFunc(which)},
     .{"_trap_new",      zErrFunc(trapNew)},
     .{"_trap_free",     zErrFunc(trapFree)},
     .{"_trap_wait",     zErrFunc(trapWait)},
@@ -230,6 +231,152 @@ const CmdStage = struct {
     err_io: CmdIo,
     err_path: []const u8,
 };
+
+/// What `findProgram` found.
+const ProgramSearch = union(enum) {
+    found: []u8,
+    /// No file of that name.
+    not_found,
+    /// Only files that may not be run.
+    denied,
+};
+
+/// Whether `os.cmd` and `os.which` look the program `name` up in `PATH`: it has no path separator (nor a drive on
+/// Windows). A name with one is a path.
+fn searchesPath(name: []const u8) bool {
+    if (builtin.os.tag == .windows) return std.mem.indexOfAny(u8, name, "/\\:") == null;
+    return std.mem.indexOfScalar(u8, name, '/') == null;
+}
+
+/// The `PATHEXT` of Windows when it is not set, as Go and Python take it.
+const default_pathext = ".COM;.EXE;.BAT;.CMD";
+
+/// Whether Zig's `spawn` can run a file with the extension `ext`. It runs only these four, and the `.bat` and `.cmd`
+/// ones through `cmd.exe` with its quoting.
+fn windowsRunnableExt(ext: []const u8) bool {
+    for ([_][]const u8{ ".com", ".exe", ".bat", ".cmd" }) |known| {
+        if (std.ascii.eqlIgnoreCase(ext, known)) return true;
+    }
+    return false;
+}
+
+/// Looks for the program `name` (no path separator) in the directories of `path_var`, which holds the value of `PATH`.
+/// Empty entries are skipped, so the current directory is looked in only when an entry names it (`.`). Windows does
+/// not look in the current directory first either, unlike `CreateProcess` (Go 1.19 made the same change). A relative
+/// entry is taken in `cwd` when that is not empty, the directory that the program starts in.
+/// On Windows the extensions of `pathext` (`PATHEXT`) that Zig can run are tried in order, after `name` as it is when
+/// it has one of the four. On the other systems a candidate is a file (after links) that may be executed.
+/// The path found is the one to give `spawn` with `.explicit` in the current directory. On POSIX that directory is
+/// `cwd` by then (the child changes to it before `execve`), so a relative entry stays relative. On Windows it is
+/// the directory of this process, so the path has `cwd` in front.
+fn findProgram(arena: std.mem.Allocator, io: std.Io, name: []const u8, path_var: []const u8, pathext: []const u8, cwd: []const u8) !ProgramSearch {
+    const list_sep: u8 = if (builtin.os.tag == .windows) ';' else ':';
+    var denied = false;
+    var it = std.mem.tokenizeScalar(u8, path_var, list_sep);
+    while (it.next()) |dir| {
+        const in_cwd = cwd.len > 0 and !std.fs.path.isAbsolute(dir);
+        const base = if (in_cwd) try std.fs.path.join(arena, &.{ cwd, dir }) else dir;
+        const candidate = try std.fs.path.join(arena, &.{ base, name });
+        switch (try programAt(arena, io, candidate, pathext)) {
+            .found => |path| {
+                if (builtin.os.tag != .windows and in_cwd) return .{ .found = try std.fs.path.join(arena, &.{ dir, name }) };
+                return .{ .found = path };
+            },
+            .denied => denied = true,
+            .not_found => {},
+        }
+    }
+    return if (denied) .denied else .not_found;
+}
+
+/// Checks the candidate `path` of `findProgram`.
+fn programAt(arena: std.mem.Allocator, io: std.Io, path: []const u8, pathext: []const u8) !ProgramSearch {
+    if (builtin.os.tag == .windows) {
+        const ext = std.fs.path.extension(path);
+        // A name that already has an extension that can be run is taken as it is, whatever `PATHEXT` holds.
+        if (windowsRunnableExt(ext) and isFileAt(io, path)) {
+            return .{ .found = try arena.dupe(u8, path) };
+        }
+        var it = std.mem.tokenizeScalar(u8, pathext, ';');
+        while (it.next()) |next_ext| {
+            if (!windowsRunnableExt(next_ext)) continue;
+            const candidate = try std.mem.concat(arena, u8, &.{ path, next_ext });
+            if (isFileAt(io, candidate)) return .{ .found = candidate };
+        }
+        return .not_found;
+    }
+    if (!isFileAt(io, path)) return .not_found;
+    std.Io.Dir.cwd().access(io, path, .{ .execute = true }) catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied => return .denied,
+        else => return .not_found,
+    };
+    return .{ .found = try arena.dupe(u8, path) };
+}
+
+fn extListHas(list: []const u8, ext: []const u8) bool {
+    var it = std.mem.tokenizeScalar(u8, list, ';');
+    while (it.next()) |item| {
+        if (std.ascii.eqlIgnoreCase(item, ext)) return true;
+    }
+    return false;
+}
+
+/// Whether `path` names a file, after links. A directory of the name does not count.
+fn isFileAt(io: std.Io, path: []const u8) bool {
+    const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch return false;
+    return stat.kind == .file;
+}
+
+/// The `PATH` and `PATHEXT` of this process as they are now, so that `os.set_env` counts. Zig's `spawn` reads the
+/// `PATH` that the `Io` instance read the first time it spawned, on the other systems than Windows.
+const ProgramEnv = struct {
+    path: []const u8,
+    pathext: []const u8,
+
+    fn get(arena: std.mem.Allocator, env: ?*const std.process.Environ.Map) !ProgramEnv {
+        var owned: ?std.process.Environ.Map = null;
+        const map = env orelse blk: {
+            owned = try currentEnvMap(arena);
+            break :blk &owned.?;
+        };
+        // POSIX `execvp` takes this `PATH` when none is set, and so does Zig.
+        const default_path = if (builtin.os.tag == .windows) "" else "/usr/local/bin:/bin:/usr/bin";
+        const pathext = if (builtin.os.tag == .windows) (map.get("PATHEXT") orelse "") else "";
+        return .{
+            .path = map.get("PATH") orelse default_path,
+            .pathext = if (builtin.os.tag == .windows and pathext.len == 0) default_pathext else pathext,
+        };
+    }
+};
+
+/// `fn _which(name str) -> str`: the path of the program `name` that `os.cmd` would run, or `''` when there is none.
+/// A name with a path separator is returned as it is when it names a program.
+pub fn which(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, C.str);
+    const name = C.str_bytes(C.thread_param(t, C.str));
+    var arena_state: std.heap.ArenaAllocator = .init(C.thread_allocator(t));
+    defer arena_state.deinit();
+    const path = whichPath(arena_state.allocator(), name) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+    };
+    ret.* = C.str_init(t, path orelse "");
+    return C.RetOk;
+}
+
+fn whichPath(arena: std.mem.Allocator, name: []const u8) error{OutOfMemory}!?[]const u8 {
+    if (comptime is_wasm) return null;
+    if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null) return null;
+    const io = stdx.io();
+    const env = ProgramEnv.get(arena, null) catch return error.OutOfMemory;
+    const search = if (searchesPath(name))
+        try findProgram(arena, io, name, env.path, env.pathext, "")
+    else
+        try programAt(arena, io, name, env.pathext);
+    return switch (search) {
+        .found => |path| path,
+        .not_found, .denied => null,
+    };
+}
 
 /// What a command does with its first stdin and last stdout, and how long it may run.
 const CmdOptions = struct {
@@ -824,6 +971,21 @@ const CmdProc = struct {
 
         var base_env: ?std.process.Environ.Map = if (inherits_current_env) null else try currentEnvMap(arena);
 
+        // The programs are looked up in `PATH` before any stage starts, with the `PATH` of this process as it is now.
+        var exes: [cmd_max_stages]std.process.ReplaceOptions.Exe = @splat(.detect);
+        {
+            var prog_env: ?ProgramEnv = null;
+            for (stages, 0..) |stage, i| {
+                if (!searchesPath(stage.argv[0])) continue;
+                if (prog_env == null) prog_env = try ProgramEnv.get(arena, if (base_env) |*map| map else null);
+                switch (try findProgram(arena, io, stage.argv[0], prog_env.?.path, prog_env.?.pathext, stage.cwd)) {
+                    .found => |path| exes[i] = .{ .explicit = .{ .dir = .cwd(), .path = path } },
+                    .not_found => return error.FileNotFound,
+                    .denied => return error.AccessDenied,
+                }
+            }
+        }
+
         // The files are opened before any stage starts, so that nothing starts when one cannot be opened. Each stage
         // that is given a file has its own copy, and the files here are closed once all stages have started.
         var files: CmdFiles = .{};
@@ -919,6 +1081,7 @@ const CmdProc = struct {
 
             children[i] = std.process.spawn(io, .{
                 .argv = stage.argv,
+                .exe = exes[i],
                 .cwd = if (stage.cwd.len > 0) .{ .path = stage.cwd } else .inherit,
                 .environ_map = if (env_map) |*map| map else null,
                 .stdin = child_in,

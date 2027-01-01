@@ -538,8 +538,24 @@ type Cmd:
 -- stderr only: where the stdout of the stage goes.
 -const CmdIoStdout = 4
 
+--| Returns the path of the program `name` that `os.cmd` would run, or `none` when there is none. Like `which` in the
+--| shell, Bun's `Bun.which` and Python's `shutil.which`.
+--| A name without a path separator is looked up in the directories of `PATH` as it is now (`os.set_env` counts), in
+--| order. Empty entries are skipped, and the current directory is looked in only when `PATH` names it (`.`), on
+--| Windows too. A candidate is a file (after links) that may be executed; on Windows a file with an extension of
+--| `PATHEXT` that `os.cmd` can run (`.com`, `.exe`, `.bat`, `.cmd`), tried in the order of `PATHEXT`.
+--| A name with a separator is a path, returned as it is when it names such a file.
+fn which(name str) -> ?str:
+    path := _which(name)
+    if path.len() == 0:
+        return none
+    return path
+
+#[bind] -fn _which(name str) -> str
+
 --| Returns a command that runs the program `args[0]` with the rest of `args` as its arguments.
---| A program name without a `/` is looked up in `PATH`.
+--| A program name without a `/` is looked up in `PATH` as it is now, as `os.which` does. A program that is not found
+--| is `error.NotFound` before any stage starts, and one that may not be executed is `error.PermissionDenied`.
 fn cmd(args AsSpan[str]) -> Cmd:
     var list []str = {}
     list += args.span()
@@ -569,7 +585,8 @@ fn (&Cmd) dir(path str) -> Cmd:
     return self.with_stages(stages)
 
 --| Returns this command with the environment variable `name` set to `value` for every stage it has so far.
---| The other variables are those of this process when the command runs.
+--| The other variables are those of this process when the command runs. A `PATH` set here reaches the program, but the
+--| program itself is looked up in the `PATH` of this process.
 fn (&Cmd) env(name str, value str) -> Cmd:
     var stages []CmdStage = {}
     for self.stages |stage|:

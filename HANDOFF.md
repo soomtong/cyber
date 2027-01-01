@@ -211,6 +211,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 
 - [ ] std 보강(Node · Bun에서 가져올 API, 2026-12-31 사용자: "계획 문서만 작성해 다른 세션에서 진행할게"): 계획
   `docs/specs/2026-12-31-std-node-bun-plan.md`. 1단계(작은 것 10개)와 2단계(중간 9개)를 항목마다 커밋하며 진행한다.
+  2027-01-01: 3.2 `os.which`를 마쳤다(`os.cmd`가 `os.set_env`로 바꾼 `PATH`를 못 보던 버그, Windows에서 현재 디렉터리를
+  먼저 보던 동작도 고침). Windows PC 확인과 tars-agent 동기화(이 기기에 저장소 없음)가 남았다. 다음은 3.1 `.env`.
   순서 · `.env` 자동 읽기 · `crypto` 모듈 · 테스트 러너 꼴 · std와 패키지 경계 등은 계획 7절의 사용자 결정을 기다린다.
   근거는 `project_std_gap_js_numpy.md` 끝 두 절.
 - [ ] 네트워크(HTTP/1.1 서버 두 모델, CoAP 클라이언트 · 서버, CBOR): 계획 `docs/specs/2026-12-28-networking-plan.md`.

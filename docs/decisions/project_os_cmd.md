@@ -424,3 +424,45 @@ if res.code != 0:
 - 버린 안은 둘이다.
   - 자식의 표준 핸들을 PEB에서 잠깐 바꿔 물려주기. 다른 스레드의 `print`가 엉뚱한 곳에 써진다.
   - `spawn`을 직접 구현하기. PATH · `.bat` 인용까지 옮겨야 한다.
+
+## `os.which`와 `PATH` 찾기 (2027-01-01)
+
+계획 `docs/specs/2026-12-31-std-node-bun-plan.md` 3.2.
+
+### 비교
+
+| | 이름 | 없을 때 | 빈 `PATH` 항목 | Windows 현재 디렉터리 | Windows 확장자 |
+| --- | --- | --- | --- | --- | --- |
+| Bun | `Bun.which(cmd, {PATH, cwd})` | `null` | 문서에 없음 | 문서에 없음 | 문서에 없음 |
+| Python | `shutil.which(cmd, mode, path)` | `None` | 현재 디렉터리 | 3.12부터 `NoDefaultCurrentDirectoryInExePath`가 없으면 먼저 봄 | `PATHEXT` |
+| Go | `exec.LookPath(file)` | `ErrNotFound` | 현재 디렉터리(1.19부터 상대 결과는 `ErrDot`) | 1.19부터 보지 않음 | `PATHEXT` |
+| Rust `which` crate | `which(name)`, `which_in(name, paths, cwd)` | `Err` | 확인 안 함 | 보지 않음 | `PATHEXT` |
+| Nim | `findExe(exe)` | `""` | 확인 안 함 | 모든 OS에서 먼저 봄 | `ExeExts` |
+| Zig `std.process.spawn` | 없음(내부 찾기) | `FileNotFound` | 건너뜀 | `CreateProcess`처럼 먼저 봄 | `PATHEXT` 가운데 `.com` · `.exe` · `.bat` · `.cmd` |
+
+### 정한 것
+
+1. `os.which(name str) -> ?str`. 옵션(`PATH` · `cwd` 지정)은 두지 않았다. 다른 `PATH`로 찾고 싶으면 `set_env`를 쓴다.
+2. 빈 항목은 건너뛰고 현재 디렉터리는 `PATH`가 `.`로 가리킬 때만 본다. Windows도 현재 디렉터리를 먼저 보지 않는다
+   (Go 1.19 · Rust `which`와 같다). 작업 디렉터리에 놓인 `git.exe`가 돌지 않게 하려는 것이다.
+3. 후보는 링크를 따라간 뒤 일반 파일이고 실행 권한이 있어야 한다(`access(X_OK)`). 디렉터리와 권한 없는 파일은 건너뛰고
+   다음 항목을 본다(`execvp`와 같다). 읽을 수 없는 디렉터리 · 파일도 건너뛰므로 전에 'error.PermissionDenied'이던 경우가
+   'error.NotFound'가 된다(셸과 같다). 검사는 real uid로 한다(`AT_EACCESS` 없음). setuid로 돈 cyber에서는 `execve`의
+   effective uid 판정과 어긋날 수 있다. 검사를 통과한 파일을 `execve`가 거절하면(SELinux, 경합) 다음 항목으로 넘어가지
+   않고 그 자리에서 실패한다. Windows는 Zig `spawn`이 돌릴 수 있는 네 확장자만 `PATHEXT` 순서로 붙여 본다. 이름에
+   이미 그 확장자가 있으면 `PATHEXT`와 상관없이 그대로 먼저 본다. 확장자 없는 PE 파일은 찾지 않는다(전의 `CreateProcess`는
+   돌렸다).
+4. 구분자가 든 이름은 경로다. 찾지 않고, 실행할 수 있는 파일이면 그대로 돌려준다.
+5. `os.cmd`도 같은 함수로 찾는다. Zig의 POSIX `spawn`은 `Io` 인스턴스가 처음 spawn할 때 읽어 둔 `PATH`를 써서
+   `os.set_env('PATH', ...)`가 먹지 않았다. 이제 `CmdProc.start`가 모든 단계의 프로그램을 현재 `PATH`로 먼저 찾고
+   `.exe = .explicit`으로 넘긴다. argv[0]은 그대로다. 못 찾으면 어느 단계도 시작하기 전에 `error.NotFound`, 권한 없는
+   파일만 있으면 `error.PermissionDenied`다. 단계의 `env('PATH', ...)`는 찾기에 쓰지 않는다(`execvp`, Zig와 같다).
+6. 상대 항목은 `dir`로 준 디렉터리에서 본다(Zig와 같다). POSIX는 자식이 `chdir`한 뒤 `execve`하므로 상대 경로를
+   그대로 넘기고, Windows는 `.explicit`이 부모의 현재 디렉터리를 쓰므로 `dir`을 앞에 붙인다.
+
+### 확인
+
+- `modules/os_cmd.cy`: `which`의 결과, 빈 항목, 첫 항목 우선, 같은 이름의 디렉터리 · 권한 없는 파일 건너뛰기, 상대 항목과
+  `dir`, `set_env` 뒤의 `cmd`.
+- `use os` 스크립트의 시작 시간은 5.6 ms → 5.7 ms(잡음 안쪽, ReleaseSafe, hyperfine 40회).
+- Windows는 크로스 컴파일만 했다. Windows PC에서 `PATHEXT`와 현재 디렉터리를 확인해야 한다.

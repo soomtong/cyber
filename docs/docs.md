@@ -9216,6 +9216,15 @@ os.cmd({'make'}).stdout_file('build.log').stderr_append('errors.log').timeout(ti
 ```
 There is no shell. An argument reaches the program as it is, with its spaces, quotes and `$`, so a file name or other text from outside cannot turn into more arguments or another command. The list of arguments is built like any list: `os.cmd([]str{'grep', '-n', pattern} + files)`.
 
+A program name without a `/` is looked up in `PATH` as it is when the command starts, so a `PATH` that `os.set_env` set counts. Empty entries of `PATH` are skipped, and the current directory is looked in only when `PATH` names it (`.`), on Windows too. A relative entry is taken in the directory that `dir` gives. A program that is not found is `error.NotFound` and one that may not be executed `error.PermissionDenied`, before any program of a pipeline starts. `os.which(name) -> ?str` returns the path that `os.cmd` would run, or `none`, like `which` in the shell:
+
+```cy
+if os.which('rg') == none:
+    panic('This script needs ripgrep (rg).')
+```
+
+On Windows `which` and `cmd` try the extensions of `PATHEXT` that can be run (`.com`, `.exe`, `.bat`, `.cmd`) in its order. A name with a path separator is a path: `which` returns it as it is when it names a file that may be executed, and `none` for a directory.
+
 | Method | Starts the command and |
 |---|---|
 | `run() -> RunError!void` | waits for it. stdin, stdout and stderr are those of this process. |

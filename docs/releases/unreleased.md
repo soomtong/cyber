@@ -119,6 +119,14 @@
 
 ## 표준 모듈
 
+- `os.which(name) -> ?str`: `os.cmd`가 돌릴 프로그램의 경로를 돌려준다(셸 `which`, Bun `Bun.which`, Python
+  `shutil.which`). 없으면 `none`. `PATH`의 빈 항목은 건너뛰고, 현재 디렉터리는 `PATH`가 `.`로 가리킬 때만 본다(Windows도).
+  Windows는 `PATHEXT`에서 돌릴 수 있는 확장자(`.com` · `.exe` · `.bat` · `.cmd`)를 그 순서로 붙여 본다.
+- `os.cmd`는 프로그램을 시작하는 때의 `PATH`에서 찾는다. 전에는 POSIX에서 프로세스가 시작할 때의 `PATH`를 써서
+  `os.set_env('PATH', ...)`가 먹지 않았다('error.NotFound'). Windows에서는 현재 디렉터리를 먼저 보지 않는다(깨지는 변경,
+  Go 1.19와 같은 보안 변경). 파이프라인의 프로그램은 어느 것도 시작하기 전에 모두 찾는다. `PATH`의 파일이 실행 권한이
+  없으면 'error.PermissionDenied'.
+
 - 새 모듈 `sqlite`: SQLite 3.55를 amalgamation으로 내장한다(바이너리 약 1.4 MB 증가, wasm 빌드에는 없음). API는
   `postgres` · `mysql`과 같다: `sqlite.open(path)`(`':memory:'`, `file:` URI), `exec` · `query` · `query_one` ·
   `transaction` · `pool`, `last_insert_id()`, `in_transaction()`, `last_error()`. 자리표시는 `?`와 `$1`. 열은 제 타입에서만

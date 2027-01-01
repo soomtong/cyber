@@ -1953,6 +1953,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             var tag = cy.sema_alias.beginBranchTag(c, 2, res_t);
             // The borrows of the result side are the value only when it has no error. Those that the result side kept in
             // a local (`f(&&b) !else ..`) stay whatever ran (`siblingStart`).
+            cy.sema_alias.markUntaggedBetween(c, created_start, sibling_start);
             try cy.sema_alias.endBranchTag(c, &tag, 1, res_t, sibling_start, vals_start, node);
 
             const outer = try sema_local.pushBlock(c, node);
@@ -2031,6 +2032,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             var tag = cy.sema_alias.beginBranchTag(c, 2, payload_t);
             // The borrows of the option side are the value only when it has a payload. Those that the option side kept in
             // a local stay whatever ran (`siblingStart`).
+            cy.sema_alias.markUntaggedBetween(c, created_start, sibling_start);
             try cy.sema_alias.endBranchTag(c, &tag, 1, payload_t, sibling_start, vals_start, node);
 
             const outer = try sema_local.pushBlock(c, node);

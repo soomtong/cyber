@@ -1840,6 +1840,8 @@ fn collectArgBranchPlaces(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, out: *st
             for (init.args[0..init.nargs]) |a| try collectArgBranchPlaces(c, a, node, out, depth + 1);
         },
         .local => if (branchLocalOf(c, arg) != null) try collectBranchPlaces(c, arg, true, node, out),
+        // A trait object of a borrow (`&Dyn[T]`) holds the borrow.
+        .trait => if (arg.type.kind() == .borrow_trait) try collectArgBranchPlaces(c, arg.cast(.trait).ref, node, out, depth + 1),
         else => {},
     }
 }
@@ -1870,7 +1872,7 @@ fn checkBranchPath(c: *cy.Chunk, slice: *ir.Expr, comptime what: []const u8) !vo
 /// Reports a list of a branch that cannot be found again (a computed index or a call, N-319). The body of a `?.`
 /// chain has no field and is left unmarked, as before.
 fn checkBranchIndex(c: *cy.Chunk, place: BorrowedPlace, slice: *ir.Expr, comptime what: []const u8) !void {
-    if (place.cond.mask == 0 or !isManagedSlice(c, slice.type) or !elemType(slice).isManaged()) return;
+    if ((place.cond.mask == 0 and !place.cond.untagged) or !isManagedSlice(c, slice.type) or !elemType(slice).isManaged()) return;
     return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again (a computed index or a call), so the borrow cannot be checked while the " ++ what ++ " runs. Compute the index or the list in a statement before this one.", &.{v(c.nodeString(slice.node))}, slice.node);
 }
 
@@ -4292,6 +4294,17 @@ fn markUntagged(c: *cy.Chunk, res_t: *cy.Type, created_start: usize, vals_start:
         if (e.proc == depth) e.cond.untagged = true;
     }
     for (c.alias_branch_vals.items[@min(vals_start, c.alias_branch_vals.items.len)..]) |*bv| bv.cond.untagged = true;
+}
+
+/// Marks the borrows from `start` to `end` of `Chunk.alias_created` as those of a branch without a field: the borrows
+/// of the option side of `?else` or the result side of `!else` when that side also kept a borrow in a local
+/// (`siblingStart`), which stay whichever side ran.
+pub fn markUntaggedBetween(c: *cy.Chunk, start: usize, end: usize) void {
+    const depth = c.semaProcs.items.len;
+    const items = c.alias_created.items;
+    for (items[@min(start, items.len)..@min(end, items.len)]) |*e| {
+        if (e.proc == depth) e.cond.untagged = true;
+    }
 }
 
 /// The memory `range` when the branches `cond` ran, else an empty range: the address and the size are read into hidden

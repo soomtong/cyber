@@ -614,7 +614,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                 // The borrows into the elements of lists that the literal holds (`V{r: &xs[0].ns[0]}.show()` of
                 // `fn (&V) show()`, N-363), also from a branch.
                 try addLiteralSlices(c, arg, node, i, &slice_args);
-                if (!ex) try branch_args.append(c.alloc, .{ .arg = arg, .node = node, .idx = i });
+                // The branch borrows that the literal holds are shared whatever the receiver is (`fn (&&V) set()`).
+                try branch_args.append(c.alloc, .{ .arg = arg, .node = node, .idx = i });
                 continue;
             }
         }
@@ -1917,13 +1918,23 @@ fn collectArgBranchPlaces(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, out: *st
         // A field read out of a literal (`V{r: if ...}.r`), the literal of a receiver (`&V{..}`) and a builtin
         // conversion (`?V(V{..})`, N-363).
         .field => try collectArgBranchPlaces(c, arg.cast(.field).rec, node, out, depth + 1),
+        .deref => try collectArgBranchPlaces(c, arg.cast(.deref).expr, node, out, depth + 1),
+        .unwrap_nz => try collectArgBranchPlaces(c, arg.cast(.unwrap_nz).option, node, out, depth + 1),
+        .unwrap_addr => try collectArgBranchPlaces(c, arg.cast(.unwrap_addr).choice, node, out, depth + 1),
+        .case => try collectArgBranchPlaces(c, arg.cast(.case).child, node, out, depth + 1),
         .address_of => {
             const place = arg.cast(.address_of).expr;
-            if (place.code == .init or place.code == .local or place.code == .field) try collectArgBranchPlaces(c, place, node, out, depth + 1);
+            switch (place.code) {
+                .init, .local, .field, .deref, .unwrap_nz, .unwrap_addr, .case, .call => try collectArgBranchPlaces(c, place, node, out, depth + 1),
+                else => {},
+            }
         },
         .call => {
             const call = arg.cast(.call);
-            if (call.numArgs == 1 and !definedByProgram(c, call.func) and call.args[0].type.info.borrow_only) {
+            if (definedByProgram(c, call.func)) return;
+            if (call.numArgs == 1 and call.args[0].type.info.borrow_only) {
+                try collectArgBranchPlaces(c, call.args[0], node, out, depth + 1);
+            } else if (call.numArgs == 2 and std.mem.startsWith(u8, call.func.name(), "@index")) {
                 try collectArgBranchPlaces(c, call.args[0], node, out, depth + 1);
             }
         },
@@ -1963,7 +1974,12 @@ fn literalSlices(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.
         },
         .init_case => try literalSlices(c, expr.cast(.init_case).child, out, depth + 1, true),
         .lift => try literalSlices(c, expr.cast(.lift).child, out, depth + 1, in_value),
+        // A part of a literal (`V{..}.r`, `O{o: V{..}}.o.?`, `[1]V{..}[0]`).
         .field => try literalSlices(c, expr.cast(.field).rec, out, depth + 1, in_value),
+        .deref => try literalSlices(c, expr.cast(.deref).expr, out, depth + 1, in_value),
+        .unwrap_nz => try literalSlices(c, expr.cast(.unwrap_nz).option, out, depth + 1, in_value),
+        .unwrap_addr => try literalSlices(c, expr.cast(.unwrap_addr).choice, out, depth + 1, in_value),
+        .case => try literalSlices(c, expr.cast(.case).child, out, depth + 1, in_value),
         .trait => try literalSlices(c, expr.cast(.trait).ref, out, depth + 1, in_value),
         .address_of => {
             const place = expr.cast(.address_of).expr;
@@ -1978,9 +1994,12 @@ fn literalSlices(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.
         // The hidden local that holds a literal for a receiver or a field read (`V{..}.show()`, `V{..}.r`).
         .local => if (hiddenInit(c, expr)) |init| try literalSlices(c, init, out, depth + 1, in_value),
         .call => {
-            // A builtin conversion of a value (`?V(V{..})`).
             const call = expr.cast(.call);
-            if (call.numArgs == 1 and !definedByProgram(c, call.func) and call.args[0].type.info.borrow_only) {
+            if (definedByProgram(c, call.func)) return;
+            // A builtin conversion of a value (`?V(V{..})`), and an element of a literal (`[1]V{..}[0]`).
+            if (call.numArgs == 1 and call.args[0].type.info.borrow_only) {
+                try literalSlices(c, call.args[0], out, depth + 1, in_value);
+            } else if (call.numArgs == 2 and std.mem.startsWith(u8, call.func.name(), "@index")) {
                 try literalSlices(c, call.args[0], out, depth + 1, in_value);
             }
         },

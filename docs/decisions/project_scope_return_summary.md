@@ -62,6 +62,20 @@ span 값을 그대로 잡은 지역 변수는, 뒤 문장에서 그것을 거쳐
   경로여야 한다(`BranchLocal.span_ok`, `spanOwnersMarked`). 아니면 가지 오류다(`cube[k + 1][0].span()`).
 - core 모듈이 Cyber로 선언한 함수(`Slice.span`)는 프로그램의 함수로 세지 않는다(`scopeCalleeOf`).
 
+## 리스트 원소를 돌려주는 호출의 합성 (N-330, 2027-01-01)
+
+`e0()`가 `&self.es[0]`를, `it0(e)`가 `&e.items[0]`을 돌려주면 둘 다 `scope_inner`가 거짓이지만, 합치면 `es[0].items`(안쪽
+리스트)에 닿는다. 요약에 단계를 하나 더한다.
+
+- `Func.scope_elem`: 빌려준 리스트의 원소 자리나 그 안을 돌려줄 수 있다(`&self.es[0]`, `self.es.span()`, 따라가지 못한
+  부분, 매개변수 재대입).
+- 간선 `ScopeEdge.elem_level`: `from`이 `to`의 결과 안으로 빌릴 때, `to`가 `scope_elem`이면 결과 안의 리스트가 모두
+  표시되지 않는다고 보고 잰 단계(`innerChain`의 `root_elem`)를 `from`에 더한다.
+- `ScopePair{from, inner, outer, direct}`: `from`이 `outer(inner(..))`를 돌려준다. `inner`가 `scope_elem`이면 `outer`가
+  빌리는 리스트는 원소 안에 있으므로, `outer`가 `scope_elem`이면 `slot`, `scope_inner`이거나 결과 안의 자리를 넘기면
+  (`!direct`) `deep`이다(`pairLevel`).
+- 호출 쪽 keep도 같은 짝을 `ScopeKeep.via`로 기록한다. 그대로 잡는 span(`spanit(h.e0())`)은 `deep`일 때만 오류다.
+
 ## 남은 것
 
 - trait 메서드의 결과는 지역 변수가 잡을 수 없고('A method of the trait object returns a borrow. ...' 오류), 루프는

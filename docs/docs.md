@@ -2109,7 +2109,11 @@ checked. A call marks only the outer lists that its `scope` argument lends, so a
 mark, ...'. So is a loop or a `switch` over the result (`for h.fst().ns |&v|`, `switch h.fst():`). A loop over a span
 that the call returns marks the buffer that the span points into, so it is refused only when the owner of that buffer
 is inside an element too (`self.es[0].items[0].ns.span()`, not `self.rows[0].span()`). A `str` in the argument holds no
-such list, and a trait method follows every type that implements it. The function's `return` decides it, also
+such list, and a trait method follows every type that implements it. Through another `scope` call that returns an
+element of a list (`fn (scope &H) e0() -> scope &E: return &self.es[0]`), a list inside that element is inner too:
+`return &self.e0().items[0]` makes the function refused where it is kept, and `v := &it0(h.e0()).ns[0]` is the error
+'`it0(h.e0())` is lent a list inside an element that `e0` returns, which no call marks, ...'. Keep what `e0` returns
+in a local first (`e := h.e0()`). The function's `return` decides it, also
 through another `scope` call that it returns. A call whose result is not kept (`print(h.fst().ns[0])`) is fine, and
 `its := h.es[0].items` then `v := &its[0]` is checked.
 Writing another element of the copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when

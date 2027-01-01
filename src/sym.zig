@@ -1059,6 +1059,10 @@ pub const Func = struct {
     /// Whether, further, the list that owns the buffer of such a list is not marked either (`self.a[0].b[0].span()`,
     /// a list in a vector inside an element). A span kept as it is needs only that owner marked (N-329).
     scope_inner_deep: bool = false,
+    /// Whether it can return a borrow at or into an element of a list that a call lends it (`&self.es[0]`,
+    /// `self.es.span()`). A list further inside that result is then inside an element too (`&self.e0().items[0]`,
+    /// N-330).
+    scope_elem: bool = false,
 
     pub fn destroy(self: *Func, alloc: std.mem.Allocator) void {
         if (self.deps) |deps| {

@@ -283,7 +283,10 @@
   그대로다. 안쪽 리스트를 지역 변수에 먼저 둔다(`its := h.es[0].items`). 루프 · `switch`가 결과를 바로 잡는 꼴(`for
   h.fst() |&v|`, `for h.fst().ns |&v|`, `switch h.fst(): case .a |it|`)은 빠져 있었다(N-332). 돌려준 span을 도는 루프는
   그 버퍼를 표시하므로 버퍼의 주인까지 안쪽일 때만 오류다. trait 메서드를 거치면 구현 타입을 찾지 못해 놓쳤고(N-331),
-  `str`이나 `Map[str, int]`를 가진 인자는 판정이 안쪽 리스트로 잘못 봐서 거부했다(N-333).
+  `str`이나 `Map[str, int]`를 가진 인자는 판정이 안쪽 리스트로 잘못 봐서 거부했다(N-333). 리스트 원소를 돌려주는
+  `scope` 호출을 거쳐 그 원소 안의 리스트로 빌리는 합성(`return &self.e0().items[0]`, `it0(h.e0())`, `h.e0().it0()`)도
+  놓쳤다(N-330). 이제 앞은 같은 오류, 호출 쪽 합성은 '`it0(h.e0())` is lent a list inside an element that `e0` returns,
+  which no call marks, ...' 오류다. `e := h.e0()`로 먼저 받으면 검사된다.
 - `for`가 `scope` 호출이 준 리스트나 계산 인덱스의 리스트를 돌면(`for firstl(&ys) |&it|`, `for rows[k - 1] |&r|`)
   그 버퍼가 표시되지 않아, 본문에서 복사본으로 원소를 바꾸면 캡처에서 빌린 자리가 해제된 메모리를 읽을 수 있었다
   (N-324). 이제 루프가 버퍼를 표시해 그런 쓰기는 panic한다. span을 값으로 도는 루프(`for us[k + 0].span() |it|`, 가지가

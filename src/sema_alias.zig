@@ -536,6 +536,9 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     // arguments are compared with each other by `checkArgBorrows`.
     var slice_args: std.ArrayListUnmanaged(struct { place: *ir.Expr, node: *ast.Node, idx: usize }) = .empty;
     defer slice_args.deinit(c.alloc);
+    // The exclusive borrows of elements, whose outer lists are marked (`markExArgOuter`, N-354).
+    var ex_slice_args: std.ArrayListUnmanaged(struct { place: *ir.Expr, node: *ast.Node, idx: usize }) = .empty;
+    defer ex_slice_args.deinit(c.alloc);
     // The branch expressions passed as shared borrows, marked with `slice_args` (`markBranchArg`, N-234).
     var branch_args: std.ArrayListUnmanaged(struct { arg: *ir.Expr, node: *ast.Node, idx: usize }) = .empty;
     defer branch_args.deinit(c.alloc);
@@ -659,6 +662,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             // A place read through what a `scope` call returned (`h(&t.fm().*)`, `h(&t.fit().ns[0])`, N-346).
             if (!from_ptr and i != scope_idx) try markScopeResultLists(c, place, null, if (ex) place.type else null, node, key);
             if (!ex and !from_ptr and (try sliceOfPlace(c, place)) != null) try slice_args.append(c.alloc, .{ .place = place, .node = node, .idx = i });
+            if (ex and !from_ptr and (try sliceOfPlace(c, place)) != null) try ex_slice_args.append(c.alloc, .{ .place = place, .node = node, .idx = i });
         } else {
             // The builtin runs with its other arguments after the check, so only the marks on the way to the place
             // are passed (`OwnMarks`).
@@ -666,6 +670,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         }
     }
     for (slice_args.items) |a| try markArgSlices(c, args[0..a.idx], a.place, a.node, key);
+    for (ex_slice_args.items) |a| try markExArgOuter(c, args[0..a.idx], a.place, a.node, key);
     for (branch_args.items) |a| try markBranchArg(c, seqs[a.idx].calls != calls_end, a.arg, a.node, key);
     if (!script_ and scope_idx < args.len and scope_idx < nodes.len) {
         if (callee) |func| {
@@ -2015,6 +2020,92 @@ fn markArgSlices(c: *cy.Chunk, before: []const *ir.Expr, place: *ir.Expr, node: 
         if (!slicePath(c, elem.slice, null)) continue;
         const id = try markSliceBufferAt(c, elem.slice, elem.index, false, false, false, node, .initTemp());
         if (id != cy.NullId) try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+    }
+}
+
+/// Marks, while the call runs, the elements of the lists that hold the place of an exclusive argument further out than
+/// the list it is in (`xs` of `setN(&&xs[0].ns[0])`, N-354): the callee changes the place and its own list through the
+/// borrow, which the marks leave alone, but replacing the element of an outer list (`gi[0] = mk(100)` for `gi` a copy
+/// of `xs`) would free it. A place in the payload of an element (`&&es[0].?` of `es []?E`) is freed when the element's
+/// case changes (`ge[0] = none`), so that element is marked too.
+fn markExArgOuter(c: *cy.Chunk, before: []const *ir.Expr, place: *ir.Expr, node: *ast.Node, key: usize) !void {
+    // The list whose element the place is, or is in (`xs[0].ns` of `xs[0].ns[0]`, also for `ns []int`, which
+    // `elemOfPlace` passes over).
+    const containing = directList(place) orelse return;
+    const keep_containing = isManagedSlice(c, containing.type) and payloadElem(elemType(containing)) and throughPayload(place);
+    if (c.ir.seq_pending > 0) try sema_move.seqFlush(c);
+    for (before) |arg| if (runsCode(c, arg)) {
+        if (runsCodeBesidesKeys(c, arg)) return;
+        try sema_move.holdPlaceKeys(c, arg, node);
+        if (runsCode(c, arg)) return;
+    };
+    var cur = place;
+    var n: usize = 0;
+    while (n < 16) : (n += 1) {
+        // A list whose pointer a hidden local of the statement holds (`_ref` of `xs[0].ns`): the path it was read from.
+        if (cur.code == .local) {
+            cur = hiddenSrcPlace(c, cur) orelse break;
+            continue;
+        }
+        const elem = (try elemOfPlace(c, cur)) orelse break;
+        cur = elem.slice;
+        if (!keep_containing and samePath(elem.slice, containing)) continue;
+        if (!slicePath(c, elem.slice, null)) continue;
+        const id = try markSliceBufferAt(c, elem.slice, elem.index, false, false, false, node, .initTemp());
+        if (id != cy.NullId) try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+    }
+}
+
+/// The place that the hidden local `local` of the statement was read from: its source (`tempSrc`), or the place of the
+/// borrow or pointer that it was declared with.
+fn hiddenSrcPlace(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
+    if (tempSrc(c, local)) |src| return src;
+    const id = liveLocalOfIr(c, local.cast(.local).id) orelse return null;
+    const l = c.varStack.items[id];
+    if (!l.inner.local.hidden) return null;
+    var init = l.inner.local.declIrStart.cast(.declare_local).init orelse return null;
+    while (init.code == .lift) init = init.cast(.lift).child;
+    if (init.code == .address_of) return init.cast(.address_of).expr;
+    return null;
+}
+
+/// The list of the first index on the path `place` (`xs[0].ns` of `xs[0].ns[0].x`).
+fn directList(place: *ir.Expr) ?*ir.Expr {
+    var cur = place;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => cur = cur.cast(.deref).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs < 2 or !std.mem.startsWith(u8, call.func.name(), "@index")) return null;
+                var list = call.args[0];
+                while (list.code == .address_of or list.code == .deref) {
+                    list = if (list.code == .address_of) list.cast(.address_of).expr else list.cast(.deref).expr;
+                }
+                return list;
+            },
+            else => return null,
+        }
+    }
+    return null;
+}
+
+/// Whether the place `expr` is inside the payload of the element that holds it (`es[0].?`, `cs[0].!a.x`), not the
+/// element itself.
+fn throughPayload(expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .unwrap_nz, .unwrap_addr => return true,
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            else => return false,
+        }
     }
 }
 

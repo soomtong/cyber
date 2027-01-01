@@ -1,5 +1,6 @@
 -- A later field of the outer literal runs code after a branch in a nested literal (`VV{v: V{r: if ...}, n:
--- clob()}`), an error; a field before the branch is fine (N-362).
+-- clob()}`), an error. Fields run in the order that the type declares them, so one declared before the branch is
+-- fine (N-362).
 type It:
     ns []int
 fn mk(n int) -> It:
@@ -25,14 +26,14 @@ fn main():
     gx = xs
     d := 5
     k := 1
-    -- A field before the branch runs first, which is fine.
+    -- `n` is declared before `r`, so it runs first, which is fine.
     gnv(NV{n: clob(), r: if (k == 1) &xs[0].ns[0] else &d})
     gvv(VV{v: V{r: if (k == 1) &xs[0].ns[0] else &d}, n: clob()})
 
 --cytest: error
---CompileError: `VV{v: V{r: if (k == 1) &xs[0].ns[0] else &d}, n: clob()}` borrows into the elements of a list from a branch expression, but a later field of the literal could change the place before the call gets the borrow. Compute that field in a statement before this one.
+--CompileError: `VV{v: V{r: if (k == 1) &xs[0].ns[0] else &d}, n: clob()}` borrows into the elements of a list from a branch expression, but later code of the same argument, such as a later field of a literal, could change the place before the call gets the borrow. Compute that code in a statement before this one.
 --
---@MainPath():30:9:
+--@MainPath():31:9:
 --    gvv(VV{v: V{r: if (k == 1) &xs[0].ns[0] else &d}, n: clob()})
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --

@@ -912,6 +912,10 @@ pub const Buffer = struct {
     /// when it calls a function itself (`sema_assign.holdOperand`, N-236).
     key_call_count: u32 = 0,
 
+    /// `key_call_count` without the `@init` of a builtin type (`?V(v)`), which only wraps a value. A call after a branch
+    /// expression in the same argument can change what the branch borrowed (`sema_alias.BranchLocal.end_calls`, N-362).
+    code_call_count: u32 = 0,
+
     /// The locals (IR ids) that an expression can change a place through, in order. An entry is added for the local at
     /// the root of a place whose address is taken (`&x`, `&x.a`, `&p.*`, a `&self` receiver) and for each read of a
     /// local that holds a borrow or a pointer. Tells whether a later operand can change a place
@@ -973,6 +977,14 @@ pub const Buffer = struct {
         return t.isInstanceOf(s.slice_tmpl) or t.isInstanceOf(s.span_tmpl) or t.isInstanceOf(s.const_span_tmpl);
     }
 
+    /// Whether `func` is the `@init` of a type that a builtin module declares (`?V(v)`).
+    fn builtinInit(self: *Buffer, func: *cy.Func) bool {
+        if (!std.mem.eql(u8, func.name(), "@init")) return false;
+        const comp = self.compiler orelse return false;
+        const decl = func.decl orelse return false;
+        return comp.chunks.items[decl.src()].is_builtin;
+    }
+
     pub fn reach(self: *Buffer, func: *cy.Func) !void {
         if (func.info.reached) return;
         func.info.reached = true;
@@ -1032,13 +1044,17 @@ pub const Buffer = struct {
                 self.any_call_count +%= 1;
                 if (!self.pureCall(data.func)) {
                     self.call_count +%= 1;
-                    if (!std.mem.eql(u8, data.func.name(), "@destruct")) self.key_call_count +%= 1;
+                    if (!std.mem.eql(u8, data.func.name(), "@destruct")) {
+                        self.key_call_count +%= 1;
+                        if (!self.builtinInit(data.func)) self.code_call_count +%= 1;
+                    }
                 }
             },
             .call_ptr, .call_union, .call_trait, .gen_next, .fiber_resume => {
                 self.any_call_count +%= 1;
                 self.call_count +%= 1;
                 self.key_call_count +%= 1;
+                self.code_call_count +%= 1;
             },
             else => {},
         }

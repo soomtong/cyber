@@ -497,6 +497,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     const script_: bool = callMayRunScript(c, callee, args, skip);
     // The calls that the arguments made, before the marks below add their own (`markBranchArg`).
     const calls_end = c.ir.call_count;
+    const code_calls_end = c.ir.code_call_count;
     // The destructors of the temporaries (`@destruct`) run when the statement ends. A hook that the program defines
     // (`C(5)` of its `@init`) is a function like another.
     const hook = if (callee) |f| std.mem.startsWith(u8, f.name(), "@") and !definedByProgram(c, f) else false;
@@ -688,7 +689,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     }
     for (slice_args.items) |a| try markArgSlices(c, args[0..a.idx], a.place, a.node, key);
     for (ex_slice_args.items) |a| try markExArgOuter(c, args[0..a.idx], a.place, a.node, key);
-    for (branch_args.items) |a| try markBranchArg(c, seqs[a.idx].calls != calls_end, a.arg, a.node, key);
+    for (branch_args.items) |a| try markBranchArg(c, seqs[a.idx].calls != calls_end, code_calls_end, a.arg, a.node, key);
     if (!script_ and scope_idx < args.len and scope_idx < nodes.len) {
         if (callee) |func| {
             if (cy.sema_call.mapEntryRunsScript(func)) try markMapEntry(c, &args[scope_idx], nodes[scope_idx], key);
@@ -1985,7 +1986,7 @@ fn givesList(c: *cy.Chunk, t_: *cy.Type) bool {
 /// Marks, while the call `key` runs, the lists that a branch expression passed as an argument borrows into
 /// (`g(if (b) &xs[i].ns[0] else &d)`, `gs(if (b) xs[i].ns.span() else ds.span())`, N-234). Each mark reads its path
 /// only when its branch ran (`guardRange`). A branch without a usable condition is not marked.
-fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node, key: usize) !void {
+fn markBranchArg(c: *cy.Chunk, later_call: bool, code_calls_end: u32, arg: *ir.Expr, node: *ast.Node, key: usize) !void {
     if (!arg.type.info.borrow_only and !isBorrowType(arg.type)) return;
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
@@ -1998,9 +1999,13 @@ fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node,
     if (later_call) {
         return c.reportErrorFmt("`{}` borrows into the elements of a list from a branch expression, but a later argument of this call could change the place before the call gets the borrow. Compute that argument in a statement before this one.", &.{v(c.nodeString(node))}, node);
     }
-    // So can a later field of a literal that holds the branch value (`VN{r: if ..., n: clob()}`, N-362).
-    if (literalLaterCode(c, arg, 0).later_code) {
-        return c.reportErrorFmt("`{}` borrows into the elements of a list from a branch expression, but a later field of the literal could change the place before the call gets the borrow. Compute that field in a statement before this one.", &.{v(c.nodeString(node))}, node);
+    // So can code of the same argument after the branch expression, such as a later field of a literal that holds the
+    // value (`VN{r: if ..., n: clob()}`, N-362). Any call analyzed after the branch counts, whatever the IR became.
+    for (places.items) |place| {
+        const res = place.branch_res orelse continue;
+        const branch = branchLocalOf(c, res) orelse continue;
+        if (branch.end_calls == code_calls_end) continue;
+        return c.reportErrorFmt("`{}` borrows into the elements of a list from a branch expression, but later code of the same argument, such as a later field of a literal, could change the place before the call gets the borrow. Compute that code in a statement before this one.", &.{v(c.nodeString(node))}, node);
     }
     // The lists to mark are found first: a mark declares a hidden local, which can take the IR id of a local of a
     // branch that has ended, so the paths are checked before any mark.
@@ -2057,53 +2062,6 @@ fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node,
 
 /// The places of the branch values that the argument `arg` is or builds (`V{r: if (k == 1) &xs[0].ns[0] else &d}`,
 /// N-356).
-const LaterCode = struct {
-    /// The value holds a branch expression (`collectArgBranchPlaces`).
-    branch: bool = false,
-    /// A part of a literal after one that holds a branch expression runs code of the program (`runsCode`).
-    later_code: bool = false,
-};
-
-/// Whether in the value `arg` a field of a literal that comes after a branch expression runs code, which could change
-/// what the branch borrowed before the call gets it (`VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()}`, N-362).
-fn literalLaterCode(c: *cy.Chunk, arg: *ir.Expr, depth: usize) LaterCode {
-    if (depth > 16) return .{ .branch = true, .later_code = true };
-    switch (arg.code) {
-        .lift => return literalLaterCode(c, arg.cast(.lift).child, depth + 1),
-        .init_case => return literalLaterCode(c, arg.cast(.init_case).child, depth + 1),
-        .trait => return literalLaterCode(c, arg.cast(.trait).ref, depth + 1),
-        .field => return literalLaterCode(c, arg.cast(.field).rec, depth + 1),
-        .deref => return literalLaterCode(c, arg.cast(.deref).expr, depth + 1),
-        .address_of => return literalLaterCode(c, arg.cast(.address_of).expr, depth + 1),
-        .unwrap_nz => return literalLaterCode(c, arg.cast(.unwrap_nz).option, depth + 1),
-        .unwrap_addr => return literalLaterCode(c, arg.cast(.unwrap_addr).choice, depth + 1),
-        .case => return literalLaterCode(c, arg.cast(.case).child, depth + 1),
-        .init => {
-            const init = arg.cast(.init);
-            var res: LaterCode = .{};
-            for (init.args[0..init.nargs]) |part| {
-                if (res.branch and runsCode(c, part)) return .{ .branch = true, .later_code = true };
-                const r = literalLaterCode(c, part, depth + 1);
-                if (r.later_code) return r;
-                if (r.branch) res.branch = true;
-            }
-            return res;
-        },
-        .local => {
-            if (branchLocalOf(c, arg) != null) return .{ .branch = true };
-            if (hiddenInit(c, arg)) |init| return literalLaterCode(c, init, depth + 1);
-            return .{};
-        },
-        .call => {
-            const call = arg.cast(.call);
-            if (definedByProgram(c, call.func)) return .{};
-            if (call.numArgs == 1 and call.args[0].type.info.borrow_only) return literalLaterCode(c, call.args[0], depth + 1);
-            return .{};
-        },
-        else => return .{},
-    }
-}
-
 fn collectArgBranchPlaces(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
     if (depth > 16) return;
     switch (arg.code) {
@@ -4298,7 +4256,7 @@ pub fn noteChainResult(c: *cy.Chunk, start: usize, vals_start: usize, res: *ir.E
     const n: u32 = @intCast(c.alias_created.items.len);
     try c.alias_branch_locals.append(c.alloc, .{ .res = res, .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
         .unheld = taken.unheld, .created = .{ @intCast(@min(start, n)), n }, .lists = null, .calls = taken.calls,
-        .borrows = taken.borrows });
+        .borrows = taken.borrows, .end_calls = c.ir.code_call_count });
 }
 
 /// Records the value `res` of an `if` or `switch` expression or of `?else` · `!else`, which is read out of a hidden
@@ -4342,7 +4300,7 @@ pub fn noteBranchResult2(c: *cy.Chunk, start: usize, branch_start: usize, vals_s
     if (res.code == .local) {
         try c.alias_branch_locals.append(c.alloc, .{ .res = res, .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
             .unheld = taken.unheld, .created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) },
-            .lists = taken.lists, .span_ok = taken.span_ok, .calls = taken.calls, .borrows = taken.borrows });
+            .lists = taken.lists, .span_ok = taken.span_ok, .calls = taken.calls, .borrows = taken.borrows, .end_calls = c.ir.code_call_count });
     }
     if (res.code == .local) {
         if (hiddenLocalVar(c, res)) |l| l.inner.local.branch_created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) };
@@ -4624,6 +4582,9 @@ pub const BranchLocal = struct {
     lists: ?[2]u32,
     /// Every branch value is a span whose list has its owners marked, so a local can keep the value as it is (N-329).
     span_ok: bool = false,
+    /// `ir.Buffer.code_call_count` when the branch expression ended: a call after it in the same argument can change
+    /// what it borrowed (N-362).
+    end_calls: u32 = 0,
     /// The `scope` calls of a program function that the branch values are, also those of an inner branch expression,
     /// as a range of `Chunk.alias_branch_calls`. What a local keeps of the value it keeps of them (`noteScopeKeep`).
     calls: [2]u32 = .{ 0, 0 },

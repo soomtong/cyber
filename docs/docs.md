@@ -6865,8 +6865,10 @@ These rules apply to borrows that a local or a statement keeps:
       &xs[0].ns[0] else &d` borrows into the elements of a list from a branch expression, but a later argument of this
       call could change the place before the call gets the borrow. ...'.
     - So does a later field of a literal that holds such a branch expression, also of an outer literal
-      (`gvnn(VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()})`): '... but a later field of the literal could change
-      the place before the call gets the borrow. ...'. A field before the branch expression runs first and is fine.
+      (`gvnn(VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()})`): '... but later code of the same argument, such as a
+      later field of a literal, could change the place before the call gets the borrow. ...'. Any code of the same argument that runs after the branch
+      expression counts. The fields of a literal run in the order that the type declares them, not the order they are
+      written in, so a field that the type declares before the branch field runs first and is fine.
     - A borrow `&h.xs[0]` as an argument by itself is taken after the other arguments, so it does not have this problem.
     - Any later call that can run code of the program counts, even one that does not change the place
       (`cmp(first(&h), first(&h2))`): keep the first result in a local first.

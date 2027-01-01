@@ -21,7 +21,7 @@ fn main():
     gvnn(VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()})
 
 --cytest: error
---CompileError: `VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()}` borrows into the elements of a list from a branch expression, but a later field of the literal could change the place before the call gets the borrow. Compute that field in a statement before this one.
+--CompileError: `VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()}` borrows into the elements of a list from a branch expression, but later code of the same argument, such as a later field of a literal, could change the place before the call gets the borrow. Compute that code in a statement before this one.
 --
 --@MainPath():21:10:
 --    gvnn(VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()})

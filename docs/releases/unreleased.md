@@ -410,8 +410,9 @@
   borrow that its argument holds in an option or a case, ...').
 - 리터럴 인자 안의 가지 식이 리스트 원소를 빌리고 그 뒤 필드가 코드를 돌리면(`gvnn(VN{r: if (k == 1) &xs[0].ns[0]
   else &d, n: clob()})`, 바깥 리터럴의 뒤 필드도) 가지 값을 먼저 계산해 `clob()`이 바꾼 원소를 읽던 구멍을 막았다
-  (N-362). 뒤 인자와 같은 꼴의 오류다('... but a later field of the literal could change the place before the call
-  gets the borrow. ...'). 가지 앞의 필드는 먼저 돌아 괜찮다.
+  (N-362). 뒤 인자와 같은 꼴의 오류다('... but later code of the same argument, such as a later field of a literal,
+  could change the place before the call gets the borrow. ...'). 가지 식 뒤에 분석된 호출은 IR 모양과 상관없이 센다.
+  리터럴 필드는 적은 순서가 아니라 타입이 선언한 순서로 돌므로, 타입이 가지 필드보다 먼저 선언한 필드는 괜찮다.
 - `scope` 함수가 인자의 옵션 · case 필드에 든 빌림을 돌려주면(`fn hodd(scope h &HH) -> scope &D: return h.od.?`,
   `od ?&D`) 그 빌림 너머의 리스트를 어느 호출도 표시하지 않아, 결과 안으로 빌린 지역(`v := &dd(hodd(&h)).ns[0]`,
   `&self.q.?.rows[0][1]`를 돌려주는 `t.fst()`)이 사본의 원소 교체 뒤 해제된 메모리를 읽던 구멍을 막았다(N-365).

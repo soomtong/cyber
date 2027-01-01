@@ -977,12 +977,35 @@ pub const Buffer = struct {
         return t.isInstanceOf(s.slice_tmpl) or t.isInstanceOf(s.span_tmpl) or t.isInstanceOf(s.const_span_tmpl);
     }
 
-    /// Whether `func` is the `@init` of a type that a builtin module declares (`?V(v)`).
+    /// Whether `func` is the `@init` of a type that a builtin module declares and runs no code of the program (`?V(v)`,
+    /// not `str(x)`, which runs the `text()` of `x`).
     fn builtinInit(self: *Buffer, func: *cy.Func) bool {
         if (!std.mem.eql(u8, func.name(), "@init")) return false;
         const comp = self.compiler orelse return false;
         const decl = func.decl orelse return false;
-        return comp.chunks.items[decl.src()].is_builtin;
+        const chunk = comp.chunks.items[decl.src()];
+        if (!chunk.is_builtin) return false;
+        // Only a wrap of the value itself: an option or a choice around it, whose copy runs no `@copy` of the program.
+        const ret_t = func.sig.ret;
+        if (ret_t.kind() != .option) return false;
+        if (!cy.sema_call.builtinInstanceRunsNone(chunk, func)) return false;
+        for (func.sig.params()) |param| {
+            var path: cy.sema_call.TypePath = .{};
+            if (cy.sema_call.copyRunsProgram(param.get_type(), &path)) return false;
+        }
+        return true;
+    }
+
+    /// Whether the release of a temporary (`@destruct` of `args`) can run code of the program, such as a `@deinit`.
+    fn destructRunsProgram(self: *Buffer, args: []const *Expr) bool {
+        const comp = self.compiler orelse return true;
+        if (comp.chunks.items.len == 0) return true;
+        const chunk = comp.chunks.items[0];
+        for (args) |arg| {
+            const t = arg.type.getRefLikeChild() orelse arg.type;
+            if (cy.sema_call.destructMayRunScript(chunk, t, 0)) return true;
+        }
+        return false;
     }
 
     pub fn reach(self: *Buffer, func: *cy.Func) !void {
@@ -1047,7 +1070,7 @@ pub const Buffer = struct {
                     if (!std.mem.eql(u8, data.func.name(), "@destruct")) {
                         self.key_call_count +%= 1;
                         if (!self.builtinInit(data.func)) self.code_call_count +%= 1;
-                    }
+                    } else if (self.destructRunsProgram(data.args[0..data.numArgs])) self.code_call_count +%= 1;
                 }
             },
             .call_ptr, .call_union, .call_trait, .gen_next, .fiber_resume => {

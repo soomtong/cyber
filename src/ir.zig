@@ -996,21 +996,41 @@ pub const Buffer = struct {
         return true;
     }
 
-    /// Whether `func` is a function of a builtin module that can run no code of the program: no type argument around it
-    /// carries code (`builtinInstanceRunsNone`), and no parameter is of a type whose hooks or functions it could call
-    /// (`typeRunsScript`), such as a lambda, a trait or a type of the program (`name + 'x'`, `ys.len()` of `[]int`).
+    /// Whether `func` is a function of a builtin module that can run no code of the program and change no place of it:
+    /// no type argument around it carries code (`builtinInstanceRunsNone`), and every parameter is a value that reaches
+    /// no memory it could write, plain data or a `str`, also by a shared borrow or as a `[&const]T` of them
+    /// (`name + 'x'`). A list, even by a shared borrow (`&[]T`), can be changed (`xs.set`, `xs.sort`), so a call with
+    /// one counts, unless the function only reads its arguments: a copy that runs no `@copy` of the program (of a
+    /// `str`), a list literal (`@lit_sequence`), a string template (`interpolate`) and `len`.
     fn builtinRunsNone(self: *Buffer, func: *cy.Func) bool {
         const comp = self.compiler orelse return false;
         const decl = func.decl orelse return false;
         const chunk = comp.chunks.items[decl.src()];
         if (!chunk.is_builtin) return false;
         if (!cy.sema_call.builtinInstanceRunsNone(chunk, func)) return false;
-        for (func.sig.params()) |param| {
+        const name = func.name();
+        if (std.mem.eql(u8, name, "@copy")) {
             var path: cy.sema_call.TypePath = .{};
-            if (cy.sema_call.typeRunsScript(param.get_type(), &path)) return false;
+            return !cy.sema_call.copyRunsProgram(func.sig.ret, &path);
         }
-        var path: cy.sema_call.TypePath = .{};
-        return !cy.sema_call.typeRunsScript(func.sig.ret, &path);
+        if (std.mem.eql(u8, name, "@lit_sequence") or std.mem.eql(u8, name, "interpolate") or std.mem.eql(u8, name, "len")) {
+            return true;
+        }
+        for (func.sig.params()) |param| {
+            if (!readOnlyValue(comp, param.get_type())) return false;
+        }
+        return true;
+    }
+
+    /// Whether a value of `t` reaches no memory that can be written through it (`builtinRunsNone`).
+    fn readOnlyValue(comp: *cy.Compiler, t: *cy.Type) bool {
+        const val_t = if (t.kind() == .borrow) t.cast(.borrow).child_t else t;
+        if (val_t.id() == cy.types.BuiltinTypes.Str or val_t.isPlainData(0)) return true;
+        if (val_t.isInstanceOf(comp.sema.const_span_tmpl)) {
+            const elem_t = val_t.sym().instance.?.params[0].asPtr(*cy.Type);
+            return elem_t.id() == cy.types.BuiltinTypes.Str or elem_t.isPlainData(0);
+        }
+        return false;
     }
 
     /// Whether the release of a temporary (`@destruct` of `args`) can run code of the program, such as a `@deinit`.

@@ -412,7 +412,7 @@
   다른 case를 쓰면(`w = none`) 빌림이 사라진 payload를 가리켜 segfault하던 구멍을 막았다(N-232). 이제 컴파일
   오류다('Cannot borrow `w.?` in place: it is in the payload of an option or a choice that holds borrows and no
   managed value, ...', 'Cannot capture the payload of `b` by borrow: ...'). payload 안쪽 자리(`&w.?.a`, 안의 벡터
-  원소), `&&w.?`, 안 벡터의 span(`w.?[..]`), `scope &self` 메서드 수신자(`w.?.slot()`, `w?.slot()`)도 같다.
+  원소), `&&w.?`, 안 벡터의 span(`w.?[..]`), `scope &self` 메서드 수신자(`w.?.slot()`, `w?.slot()`, 제너릭 메서드, 사용자 `@index_addr`)도 같다.
   payload를 복사한다(`p := w.?`, `|x|`). 빌림을 돌려주지 않는 `&self` 메서드(`w.?.get()`)와 원소 읽기(`w.?[0]`)는
   괜찮다. plain data 자리(`case num int`)는 공유로는 빌릴 수 있지만 배타로는 안 된다(`&&b.!n` 뒤 `b = B.r(&m)`이
   다른 case의 빌림 위에 정수를 쓴다).
@@ -424,8 +424,8 @@
   else &d, n: clob()})`, 바깥 리터럴의 뒤 필드도) 가지 값을 먼저 계산해 `clob()`이 바꾼 원소를 읽던 구멍을 막았다
   (N-362). 뒤 인자와 같은 꼴의 오류다('... but later code of the same argument, such as a later field of a literal,
   could change the place before the call gets the borrow. ...'). 가지 식 뒤에 분석된 호출은 IR 모양과 상관없이 센다.
-  프로그램 코드를 돌릴 수 없는 builtin 함수(`str` 복사, 리스트 리터럴, `ys.len()`, `name + 'x'`, plain 값의 문자열
-  템플릿)는 세지 않는다.
+  프로그램 코드를 돌리지 않고 리스트를 바꾸지 않는 builtin 함수(`str` 복사, 리스트 리터럴, `ys.len()`,
+  `name + 'x'`, plain 값의 문자열 템플릿)는 세지 않는다. 리스트를 바꿀 수 있는 builtin(`o: xs.pop()`)은 센다.
   리터럴 필드는 적은 순서가 아니라 타입이 선언한 순서로 돌므로, 타입이 가지 필드보다 먼저 선언한 필드는 괜찮다.
 - `scope` 함수가 인자의 옵션 · case 필드에 든 빌림을 돌려주면(`fn hodd(scope h &HH) -> scope &D: return h.od.?`,
   `od ?&D`) 그 빌림 너머의 리스트를 어느 호출도 표시하지 않아, 결과 안으로 빌린 지역(`v := &dd(hodd(&h)).ns[0]`,

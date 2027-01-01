@@ -2682,7 +2682,7 @@ fn tempSlot(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) ?**ir.Expr {
 }
 
 /// Whether `func` is the builtin function `name`.
-fn builtinFunc(c: *cy.Chunk, func: *cy.Func, name: []const u8) bool {
+pub fn builtinFunc(c: *cy.Chunk, func: *cy.Func, name: []const u8) bool {
     if (!std.mem.eql(u8, func.name(), name)) return false;
     const decl = func.decl orelse return false;
     return c.compiler.chunks.items[decl.src()].is_builtin;

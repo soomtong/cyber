@@ -734,6 +734,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_option_borrow_payload_field_error.cy");
     run.case("memory/borrow_switch_borrow_payload_capture_error.cy");
     run.case("memory/borrow_option_borrow_payload_slot_error.cy");
+    run.case("memory/borrow_option_borrow_payload_user_index_error.cy");
+    run.case("memory/borrow_option_borrow_payload_generic_error.cy");
     run.case("memory/borrow_branch_literal_later_builtin.cy");
     run.case("memory/borrow_option_borrow_payload_read.cy");
     run.case("memory/borrow_option_borrow_payload_slice_error.cy");
@@ -1323,6 +1325,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_branch_struct_scope_call_case_error.cy");
     run.case("memory/borrow_branch_literal_later_field_nested_error.cy");
     run.case("memory/borrow_branch_literal_later_field_error.cy");
+    run.case("memory/borrow_branch_literal_later_mutating_error.cy");
     run.case("memory/borrow_branch_literal_later_str_error.cy");
     run.case("memory/borrow_branch_literal_decl_order_error.cy");
     run.case("memory/borrow_branch_literal_later_code_error.cy");

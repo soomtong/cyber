@@ -6525,7 +6525,7 @@ a borrow is an error: `p := &w.?` of `w ?&int` is 'Cannot borrow `w.?` in place:
 a choice that holds borrows and no managed value, and an assignment to that option or choice is not checked against a
 borrow of its payload. Copy it instead.'. So is a place further inside the payload (`&w.?.a`, an element of a vector
 in it), a span of a vector in it (`w.?[..]`) and a `scope &self` method of the payload (`w.?.slot()`, also
-`w?.slot()`). `case .r |&x|` is 'Cannot capture the payload of `b` by borrow: ... Capture it by value: `|x|`.'. Copy
+`w?.slot()`, a generic method and a user `@index_addr`). `case .r |&x|` is 'Cannot capture the payload of `b` by borrow: ... Capture it by value: `|x|`.'. Copy
 the payload: `p := w.?` is the borrow itself. A `&self` method that returns no borrow (`w.?.get()`) and an element
 read (`w.?[0]`) are fine. A place of plain data in the payload (`case num int`) can still be borrowed shared, but not
 exclusively: `p := &&b.!n` then `b = B.r(&m)` would write over the borrow of the other case.
@@ -6885,8 +6885,9 @@ These rules apply to borrows that a local or a statement keeps:
     - So does a later field of a literal that holds such a branch expression, also of an outer literal
       (`gvnn(VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()})`): '... but later code of the same argument, such as a
       later field of a literal, could change the place before the call gets the borrow. ...'. Any code of the same argument that runs after the branch
-      expression counts, except a builtin function that can run no code of the program (a copy of a `str`, a list
-      literal, `ys.len()`, `name + 'x'`, a string template of plain values). The fields of a literal run in the order that the type declares them, not the order they are
+      expression counts, except a builtin function that can run no code of the program and changes no list (a copy of
+      a `str`, a list literal, `ys.len()`, `name + 'x'`, a string template of plain values). A builtin that can change
+      a list (`o: xs.pop()`) counts. The fields of a literal run in the order that the type declares them, not the order they are
       written in, so a field that the type declares before the branch field runs first and is fine.
     - A borrow `&h.xs[0]` as an argument by itself is taken after the other arguments, so it does not have this problem.
     - Any later call that can run code of the program counts, even one that does not change the place

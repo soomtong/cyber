@@ -321,6 +321,9 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     }
 
     const func_instance = try genFunc(c, template, &template_ctx, node);
+    if (pre_args.len > 0 and pre_args[0].type == .receiver and func_instance.sig.scope_param_idx == 0 and arg_idx > 0) {
+        try checkScopeReceiver(c, func_instance, args[0], func_instance.sig.params()[0].get_type());
+    }
     // A function that the host runs only at compile time (`meta.log`) has no code to call at run time (N-315).
     if (func_instance.type == .host_const_eval) {
         const callee = if (node.type() == .callExpr) c.nodeString(node.cast(.callExpr).callee) else template.head.name();
@@ -688,18 +691,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
             match_err.rematch = arg_res.resType == .infer_error;
             return null;
         }
-        if (arg.type == .receiver and sig.scope_param_idx == i and arg_res.ir.code == .address_of and
-            param.get_type().kind() == .borrow)
-        {
-            // A `scope &self` method of a payload in place returns a borrow into it (`w.?.slot()`). A method of a span
-            // borrows into its buffer, not the span itself (`o.?.span()` of `o ?[&]int`). An element access (`w.?[0]`)
-            // is checked where a borrow of it is taken (`&w.?[0]`).
-            const rec = arg_res.ir.cast(.address_of).expr;
-            const elem_access = if (callee) |f| std.mem.eql(u8, f.name(), "@index") or std.mem.eql(u8, f.name(), "@index_addr") else false;
-            if (!elem_access and !rec.type.isInstanceOf(c.sema.span_tmpl) and !rec.type.isInstanceOf(c.sema.const_span_tmpl)) {
-                try sema_borrow.checkPayloadSlotBorrow(c, rec, rec.node, false);
-            }
-        }
+        if (arg.type == .receiver and sig.scope_param_idx == i) try checkScopeReceiver(c, callee, arg_res.ir, param.get_type());
         if (capture_param_scope and sig.scope_param_idx == i) {
             ret_parent_scope_local = arg_res.recParentLocal();
             scope_arg_idx = arg_idx;
@@ -3379,6 +3371,20 @@ fn matchArgCt(c: *cy.Chunk, arg: *ast.Node, param: sema.FuncParam, req_value: bo
     }
     out_match.* = true;
     return ct_value;
+}
+
+/// Checks the receiver `rec_ir` that a `scope &self` method `callee` takes by an implicit borrow: a method of a payload in
+/// place returns a borrow into it (`w.?.slot()`, `sema_borrow.checkPayloadSlotBorrow`). A method of a span borrows into
+/// its buffer, not the span itself (`o.?.span()` of `o ?[&]int`). A builtin element access (`w.?[0]`) is checked where
+/// a borrow of it is taken (`&w.?[0]`).
+fn checkScopeReceiver(c: *cy.Chunk, callee: ?*cy.Func, rec_ir: *ir.Expr, param_t: *cy.Type) !void {
+    if (rec_ir.code != .address_of or param_t.kind() != .borrow) return;
+    const rec = rec_ir.cast(.address_of).expr;
+    if (rec.type.isInstanceOf(c.sema.span_tmpl) or rec.type.isInstanceOf(c.sema.const_span_tmpl)) return;
+    if (callee) |f| {
+        if (cy.sema_alias.builtinFunc(c, f, "@index") or cy.sema_alias.builtinFunc(c, f, "@index_addr")) return;
+    }
+    try sema_borrow.checkPayloadSlotBorrow(c, rec, rec.node, false);
 }
 
 fn matchArg(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, overloaded: bool, exact: bool, out_match: *bool) !sema.ExprResult {

@@ -1,8 +1,8 @@
 use t 'test'
 
 -- Later fields of a literal after a branch that borrows into the elements of a list can call builtin functions that
--- run no code of the program: a copy of a `str`, a list literal, `ys.len()`, a concatenation and a string template
--- (N-362 review).
+-- run no code of the program and change no list: a copy of a `str`, a list literal, `ys.len()`, a concatenation and a
+-- string template (N-362 review).
 type It:
     ns []int
 

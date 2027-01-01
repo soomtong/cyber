@@ -57,4 +57,6 @@
 ## 남긴 것
 
 - IDNA 변환, `search` 도메인, DNSSEC, DoH · DoT, 캐시.
-- Windows의 IPv6 DNS 서버(`GetAdaptersAddresses`). Windows 경로는 이 PC에서 실행해 보지 못했다(Windows PC에서 확인).
+- Windows의 IPv6 DNS 서버(`GetAdaptersAddresses`). 2027-01-01 Windows 11 PC에서 확인했다: `GetNetworkParams`가
+  IPv4 서버(192.168.219.1)를 주고 `mx` · `txt` · `reverse` · `srv` · `cname` · `ns` · `aaaa` · TCP · IPv6 서버
+  지정 · `error.HostNotFound`가 맞게 나온다. 그 PC에 있던 IPv6 서버 둘(이더넷)은 목록에 오지 않는다.

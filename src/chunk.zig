@@ -303,6 +303,9 @@ pub const Chunk = struct {
     /// `sema_alias.collectSlicePlaces` adds the places of a branch expression that a `scope` call is lent, for a local
     /// that keeps its result (`holdSliceBuffers`).
     alias_branch_places: bool = false,
+    /// The places are collected for a local that keeps a borrow after the statement (`sema_alias.holdSliceBuffers`),
+    /// not for marks that end with a call, a loop or a block, which are taken while they run.
+    alias_keep_places: bool = false,
     /// The `scope` calls of a program function that branch values are (`sema_alias.BranchLocal.calls`).
     alias_branch_calls: std.ArrayList(*cy.ir.Expr) = .empty,
     /// The branch values of the `if` and `switch` expressions and `?else` · `!else` of the statement being analyzed that

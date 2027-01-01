@@ -1739,6 +1739,10 @@ fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, ex_
     const saved_branch = c.alias_branch_places;
     c.alias_branch_places = true;
     defer c.alias_branch_places = saved_branch;
+    // The marks are taken while the call, the loop or the block runs.
+    const saved_keep = c.alias_keep_places;
+    c.alias_keep_places = false;
+    defer c.alias_keep_places = saved_keep;
     try collectSlicePlaces(c, val, &slices);
     c.alias_branch_places = saved_branch;
     for (slices.items) |sp| {
@@ -1781,23 +1785,57 @@ fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, ex_
 /// (`d0(if (k == 0) &c else &e)` lends `c.its`, N-357), as `collectArgSlices` finds them for a plain argument.
 /// With `keep`, what the call returns is kept after the statement, so a place that cannot be found again then is an
 /// error. A loop marks its argument while it runs.
-fn collectBranchArgSlices(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: bool, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
-    const branch = branchLocalOf(c, val) orelse return;
+fn collectBranchArgSlices(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: bool, out: *std.ArrayListUnmanaged(BorrowedPlace)) anyerror!void {
+    return collectBranchArgSlices2(c, val, res_t, keep, out, 0);
+}
+
+fn collectBranchArgSlices2(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: bool, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) anyerror!void {
+    if (depth > 8) return;
+    const branch = branchLocalOf(c, val) orelse {
+        // A literal whose part is a branch expression (`d2(P2{a: &c, b: if (k == 0) &cl[0] else &e})`).
+        const lit = literalOf(c, val) orelse return;
+        const init = lit.cast(.init);
+        for (init.args[0..init.nargs]) |part| {
+            if (part.type.info.borrow_only) try collectBranchArgSlices2(c, copiedFrom(c, part), res_t, keep, out, depth + 1);
+        }
+        return;
+    };
+    const target_t = res_t.getRefLikeChild() orelse res_t;
     const borrows = c.alias_branch_borrows.items;
     for (borrows[@min(branch.borrows[0], borrows.len)..@min(branch.borrows[1], borrows.len)]) |b| {
         const from = out.items.len;
-        // An option or a result in a local (`oc ?else &e` of `oc ?&D`), read when its branch ran.
+        // What a `scope` call gives as a borrow of a list is in the lists of the branch (`appendCallLists`, `lentList`).
+        // A `none` borrows nothing.
+        if (isScopeCallValue(c, b.expr) or isNoneLit(b.expr)) continue;
+        // What a `scope` call gives as a borrow of a struct (`popt(&c, k) ?else &e` of `scope ?&D`) points into what
+        // its argument lends: the lists there are marked. One that the struct can be an element of (`fd(&cl, 0)`) holds
+        // the lists of the struct in its elements, at an index that is not known.
+        var e = b.expr;
+        while (e.code == .lift) e = e.cast(.lift).child;
+        const call_arg: ?*ir.Expr = if ((e.code == .call or e.code == .call_trait) and scopeCalleeOf(c, e) != null) scopeArgExpr(e) else null;
+        // An option or a result made in the branch (`?P2(P2{..})`), or in a local (`oc ?else &e` of `oc ?&D`), read
+        // when its branch ran.
         const kind = b.expr.type.kind();
-        const held = if (kind == .option or kind == .result) try heldPayload(c, b.expr, b.cond) else null;
-        try collectArgSlices(c, held orelse b.expr, res_t, out);
+        const lit = literalPayload(c, b.expr);
+        const held = if (call_arg == null and lit == null and (kind == .option or kind == .result)) try heldPayload(c, b.expr, b.cond) else null;
+        const val_expr = call_arg orelse lit orelse held orelse b.expr;
+        try collectArgSlices(c, val_expr, res_t, out);
+        if (call_arg != null) {
+            for (out.items[from..]) |pl| {
+                if (!isManagedSlice(c, pl.place.type) or !typeInner(c, elemType(pl.place), target_t, true, 0)) continue;
+                if (!keep) break;
+                return c.reportErrorFmt("A branch of `{}` can borrow into a list inside an element of a list that a call is lent, which cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.", &.{v(placeText(c, val.node))}, val.node);
+            }
+        }
         // A place that cannot be found again after the statement (`&cl[k + 0]`, also one part of a literal) would be
-        // left unmarked, and so would the payload of an option that is not in a local (`h.oc ?else &e`). The payload
-        // of a result in a local is left to `holdSliceBuffers`, and what a `scope` call gives to the lists of the branch
-        // (`appendCallLists`, `lentList`).
-        if (keep and held == null and !isScopeCallValue(c, b.expr)) {
+        // left unmarked, and so would the payload of an option that is not in a local (`h.oc ?else &e`) or of a result
+        // (`r !else &e`). A borrow of a list in a result local is left to `holdSliceBuffers`.
+        const list_payload = held != null and isBorrowType(held.?.type) and isManagedSlice(c, held.?.type.getRefLikeChild().?);
+        if (keep and !list_payload) {
             var all: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
             defer all.deinit(c.alloc);
-            try collectArgSlices2(c, try payloadRead(c, b.expr), res_t, &all, false);
+            const unchecked = call_arg orelse lit orelse held orelse try payloadRead(c, b.expr);
+            try collectArgSlices2(c, unchecked, res_t, &all, false);
             if (all.items.len > out.items.len - from) {
                 return c.reportErrorFmt("A branch of `{}` borrows a place that cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.", &.{v(placeText(c, val.node))}, val.node);
             }
@@ -1807,6 +1845,65 @@ fn collectBranchArgSlices(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: bo
             pl.branch_res = val;
         }
     }
+}
+
+/// Whether `e` is `none` of an option (`sema_expr.semaNone`).
+fn isNoneLit(e: *ir.Expr) bool {
+    if (e.type.kind() != .option) return false;
+    switch (e.code) {
+        .const64, .const8 => return true,
+        .init => {
+            const child_t = e.type.cast(.option).child_t;
+            const init = e.cast(.init);
+            for (init.args[0..init.nargs]) |arg| {
+                if (arg.type == child_t) return false;
+            }
+            return true;
+        },
+        else => return false,
+    }
+}
+
+/// The literal that `e` is or that the hidden local `e` of the statement holds.
+fn literalOf(c: *cy.Chunk, e_: *ir.Expr) ?*ir.Expr {
+    var e = e_;
+    if (e.code == .local) e = hiddenInit(c, e) orelse return null;
+    while (e.code == .lift) e = e.cast(.lift).child;
+    return if (e.code == .init) e else null;
+}
+
+/// The payload of an option or a result that is made where it is given (`?P2(P2{..})`, a builtin conversion, or `V{..}`
+/// lifted to `?V`).
+fn literalPayload(c: *cy.Chunk, e_: *ir.Expr) ?*ir.Expr {
+    var e = e_;
+    var n: usize = 0;
+    while (n < 8) : (n += 1) {
+        switch (e.code) {
+            .lift => e = e.cast(.lift).child,
+            .init_case => e = e.cast(.init_case).child,
+            .call => {
+                const call = e.cast(.call);
+                if (definedByProgram(c, call.func) or call.numArgs != 1 or !call.args[0].type.info.borrow_only) break;
+                e = call.args[0];
+            },
+            .init => {
+                // An option made with its payload.
+                if (e.type.kind() != .option) break;
+                const child_t = e.type.cast(.option).child_t;
+                const init = e.cast(.init);
+                var next: ?*ir.Expr = null;
+                for (init.args[0..init.nargs]) |arg| {
+                    if (arg.type == child_t) next = arg;
+                }
+                e = next orelse break;
+            },
+            else => break,
+        }
+    }
+    if (e == e_) return null;
+    const kind = e.type.kind();
+    if (kind == .option or kind == .result) return null;
+    return e;
 }
 
 /// Adds to `out` the places in the elements of managed slices that the branches of the branch expression read out of
@@ -5735,6 +5832,14 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
                 }
             }
             try checkNoLaterCall(c, place, p.proc);
+            // The mark reads the place again after the statement, through the local that the path starts from. A
+            // statement that sets that local (`cur = &cur.next.?.*`, `v, r = &r.next.?.*, s`) would mark another place.
+            if (rootWritten(c, place.place, writes)) {
+                if (rootIsLocal(place.place, p.target_ir) and isCursorLocal(c, p.target_ir)) {
+                    return c.reportErrorFmt("`{}` is set to a borrow of a place behind a reference that it reaches itself, so the place cannot be checked after the statement. Keep the cursor as a reference (`^T`).", &.{v(rootName(c, place.place))}, place.node);
+                }
+                return c.reportErrorFmt("`{}` keeps a borrow of a place behind a reference that `{}` reaches, which the same statement changes, so the place cannot be checked after it. Change `{}` in another statement.", &.{v(keeperName(c, p, place.node)), v(rootName(c, place.place)), v(rootName(c, place.place))}, place.node);
+            }
             if (try holdPlace(c, p.owner, place)) |first| {
                 try firsts.append(c.alloc, first);
                 try made.append(c.alloc, .{ .node = place.node, .place = place.place, .first = first });
@@ -7935,6 +8040,9 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     // A `return` gives the borrow to the caller, which `Func.scope_inner` tells about.
     c.alias_note_keeps = p.target != cy.NullId or c.alias_return == .none;
     defer c.alias_note_keeps = saved_keeps;
+    const saved_keep = c.alias_keep_places;
+    c.alias_keep_places = true;
+    defer c.alias_keep_places = saved_keep;
     c.alias_branch_places = true;
     collectSlicePlaces(c, p.init, &places) catch |err| {
         c.alias_branch_places = false;
@@ -8168,7 +8276,7 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 if (c.alias_branch_places) {
                     try checkBranchArgLists(c, call.args[call.scope_idx]);
                     try collectBranchPlaces(c, copiedFrom(c, call.args[call.scope_idx]), false, expr.node, out);
-                    try collectBranchArgSlices(c, copiedFrom(c, call.args[call.scope_idx]), expr.type, true, out);
+                    try collectBranchArgSlices(c, copiedFrom(c, call.args[call.scope_idx]), expr.type, c.alias_keep_places, out);
                 }
             }
         },
@@ -8187,7 +8295,7 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 if (c.alias_branch_places) {
                     try checkBranchArgLists(c, call.args[idx]);
                     try collectBranchPlaces(c, copiedFrom(c, call.args[idx]), false, expr.node, out);
-                    try collectBranchArgSlices(c, copiedFrom(c, call.args[idx]), expr.type, true, out);
+                    try collectBranchArgSlices(c, copiedFrom(c, call.args[idx]), expr.type, c.alias_keep_places, out);
                 }
             }
             if (call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option) {

@@ -400,7 +400,10 @@
   계산한 인덱스의 원소를 빌리는 가지(`&d0(if (k == 0) &cl[k + 0] else &e).ns[0]`, 리터럴의 한 부분도), 지역이 아닌
   옵션의 `?else`(`h.oc ?else &e`), struct 빌림을 주는 `scope` 호출의 `?else`(`fd(&cl, 0) ?else &e`)는 문장 뒤에
   다시 찾을 수 없어 컴파일 오류다('A branch of `if (k == 0) &cl[k + 0] else &e` borrows a place that cannot be
-  found again after the statement, ...'). 가지 식의 값을 먼저 지역에 둔다.
+  found again after the statement, ...'). result 지역의 `!else`(`r !else &e`)도 같다. 가지 식의 값을 먼저 지역에
+  둔다. 리터럴의 한 부분인 가지(`P2{a: &c, b: if (k == 0) &cl[0] else &e}`)도 검사하고, 값을 바로 만든 옵션
+  (`?P2(P2{..})`, `none`)과 struct 빌림을 주는 `scope` 호출(`popt(&c, true) ?else &e`)은 닿는 리스트를 표시한다.
+  호출 · 루프가 소비하는 꼴(`for d2(if ...).ns |n|`)은 실행 중에 표시하므로 오류가 아니다.
 - 함수가 `scope` 인자 안의 빌림을 다른 빌림 인자 뒤에 저장하면(`fn sts(dst &&Bp, scope xs &[]It)`의 `dst.p =
   &xs[0].ns[0]`) 호출자가 `xs`로 넘긴 리스트를 표시하지 않아, 사본으로 원소를 바꾸면 `dst`가 해제된 메모리를 읽던
   구멍을 막았다. `dst` 뒤 지역이 쓰이는 동안 리스트를 표시한다. `dst`가 원소 안을 가리킬 수 없는 빌림만 담으면
@@ -427,7 +430,9 @@
 - 빌림 커서가 제가 닿는 리스트의 원소 안으로 걸어가면(`cur = &cur.kids[0]`, `cur = kid(cur)`, 옵션 커서
   `cur = &cur.?.kids[0]`) 표시가 대입 뒤의 `cur`로 리스트를 다시 읽어, 루프에서는 해제된 메모리를 읽고 깊은
   경로에서는 거짓 panic이 났다(N-364). 이제 컴파일 오류다('`cur` is set to a borrow into the elements of a list that
-  it reaches itself, ...'). 커서는 참조(`^T`)나 인덱스로 둔다. 같은 문장이 빌림의 루트를 바꾸는 오류 문구는 이제
+  it reaches itself, ...'). 커서는 참조(`^T`)나 인덱스로 둔다. 참조 뒤 자리로 걷는 커서(`cur = &cur.next.?.*`)도
+  같은 오류이고('... is set to a borrow of a place behind a reference that it reaches itself, ...'), 참조 뒤 자리를
+  잡으며 그 루트 지역을 같은 문장에서 바꾸는 꼴(`cur, q = &q.next.?.*, &s.*`)도 오류다. 같은 문장이 빌림의 루트를 바꾸는 오류 문구는 이제
   빌림을 가진 지역(`v`)을 가리킨다.
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안

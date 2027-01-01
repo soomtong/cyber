@@ -28,7 +28,7 @@ fn main():
     print(v.*)
 
 --cytest: error
---CompileError: A branch of `fd(&cl, 0) ?else &e` borrows a place that cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.
+--CompileError: A branch of `fd(&cl, 0) ?else &e` can borrow into a list inside an element of a list that a call is lent, which cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.
 --
 --@MainPath():24:14:
 --    v := &d0(fd(&cl, 0) ?else &e).ns[0]

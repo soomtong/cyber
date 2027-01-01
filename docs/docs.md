@@ -6805,7 +6805,8 @@ These rules apply to borrows that a local or a statement keeps:
     `w = W{p: r}`, `out = if (c) r else r`). A loop that walks a list of `^Node` keeps the cursor as a reference:
     `var cur ^Node = n`, then `cur = cur.next.?`, not `cur = &cur.next.?.*`. A borrow cursor that walks into the
     elements of a list it reaches (`cur = &cur.kids[0]`, also in one statement) is the compile error '`cur` is set to a
-    borrow into the elements of a list that it reaches itself, ...': keep the cursor as a reference or an index.
+    borrow into the elements of a list that it reaches itself, ...': keep the cursor as a reference or an index. So is
+    one that walks behind the references it reaches (`cur = &cur.next.?.*`).
   - The record of a `for` loop ends with the loop. When the loop is over a place behind a reference, a local declared
     before the loop cannot keep the capture or a part of the capture:
     ```cy

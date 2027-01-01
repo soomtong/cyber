@@ -1189,6 +1189,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_inner_list_panic.cy");
     run.case("memory/borrow_scope_param_reassign_error.cy");
     run.case("memory/borrow_cursor_reassign_option_error.cy");
+    run.case("memory/borrow_ref_place_reassign_same_stmt_error.cy");
+    run.case("memory/borrow_cursor_reassign_ref_error.cy");
     run.case("memory/borrow_cursor_reassign_loop_error.cy");
     run.case("memory/borrow_scope_vector_list_error.cy");
     run.case("memory/loop_span_computed_list_panic.cy");
@@ -1298,6 +1300,11 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_branch_struct_scope_field_opt_error.cy");
     run.case("memory/borrow_branch_struct_scope_literal_index_error.cy");
     run.case("memory/borrow_branch_struct_scope_call_opt_error.cy");
+    run.case("memory/borrow_branch_struct_scope_literal_part_error.cy");
+    run.case("memory/borrow_branch_struct_scope_result_error.cy");
+    run.case("memory/borrow_branch_struct_scope_call_struct_panic.cy");
+    run.case("memory/borrow_branch_struct_scope_none_panic.cy");
+    run.case("memory/borrow_branch_struct_scope_loop_keep.cy");
     run.case("memory/borrow_branch_list_reassign_target_error.cy");
     run.case("memory/borrow_scope_arg_lent_list_panic.cy");
     run.case("memory/borrow_branch_struct_scope_arg_panic.cy");

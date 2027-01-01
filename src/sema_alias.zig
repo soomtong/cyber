@@ -3500,7 +3500,7 @@ pub fn noteChainResult(c: *cy.Chunk, start: usize, vals_start: usize, res: *ir.E
     if (res.code != .local) return;
     const n: u32 = @intCast(c.alias_created.items.len);
     try c.alias_branch_locals.append(c.alloc, .{ .res = res, .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
-        .unheld = taken.unheld, .created = .{ @intCast(@min(start, n)), n }, .lists = null });
+        .unheld = taken.unheld, .created = .{ @intCast(@min(start, n)), n }, .lists = null, .calls = taken.calls });
 }
 
 /// Records the value `res` of an `if` or `switch` expression or of `?else` · `!else`, which is read out of a hidden
@@ -4023,7 +4023,8 @@ fn branchLocal(c: *cy.Chunk, expr: *ir.Expr) ?BranchLocal {
 fn branchSpanOk(c: *cy.Chunk, expr: *ir.Expr) !bool {
     const branch = branchLocalOf(c, expr) orelse return false;
     if (!branch.span_ok) return false;
-    if (c.alias_note_keeps) try noteBranchCalls(c, branch, true);
+    // Only a value that a local keeps comes here (`holdElemIndexes`).
+    try noteBranchCalls(c, branch, true);
     return true;
 }
 
@@ -6984,10 +6985,11 @@ fn callInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, call: *ir.Expr, 
     };
     // A builtin span of a list that another `scope` call returned (`mid(self).span()`): the list is in the memory of
     // that result, which no call of this function marks, and its owner is what `mid` could not mark (`through`).
+    // A list further inside that result (`mid(self).bs[0].items.span()`) has its owner there too.
     if (callee == null) {
-        if (scopeCallIn(c, arg)) |inner| {
-            acc.level(.slot);
-            return callInner(c, func, param, inner, true, acc, depth + 1);
+        if (scopeCallIn(c, arg)) |in| {
+            acc.level(if (in.direct) .slot else .deep);
+            return callInner(c, func, param, in.call, true, acc, depth + 1);
         }
     }
     var lent: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
@@ -7006,15 +7008,22 @@ fn callInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, call: *ir.Expr, 
     if (arg.type.info.borrow_only or isBorrowType(arg.type)) return returnInner(c, func, param, arg, acc, depth + 1);
 }
 
-/// The `scope` call whose result the argument `arg` is or borrows (`mid(self)` of `mid(self).span()`).
-fn scopeCallIn(c: *cy.Chunk, arg: *ir.Expr) ?*ir.Expr {
+const CallIn = struct {
+    call: *ir.Expr,
+    /// The argument is the result itself, not a place further inside it.
+    direct: bool,
+};
+
+/// The `scope` call whose result the argument `arg` is or borrows into (`mid(self)` of `mid(self).span()`).
+fn scopeCallIn(c: *cy.Chunk, arg: *ir.Expr) ?CallIn {
     var cur = copiedFrom(c, arg);
     while (cur.code == .address_of or cur.code == .deref) {
         cur = if (cur.code == .address_of) cur.cast(.address_of).expr else cur.cast(.deref).expr;
     }
     if ((cur.code == .call or cur.code == .call_trait) and cur.type.info.borrow_only and scopeArgOf(cur) != null and
-        !(cur.code == .call and builtinIndex(c, cur.cast(.call).func))) return cur;
-    return tempCallUnder(c, arg);
+        !(cur.code == .call and builtinIndex(c, cur.cast(.call).func))) return .{ .call = cur, .direct = true };
+    const call = tempCallUnder(c, arg) orelse return null;
+    return .{ .call = call, .direct = false };
 }
 
 const InnerLevel = enum { none, slot, deep };

@@ -1702,6 +1702,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/numeric_shape_panic.cy");
     run.case("modules/numeric_too_large_panic.cy");
     run.case("modules/encoding.cy");
+    run.case("modules/mime.cy");
     run.case("modules/hash.cy");
     run.case("modules/hash_blake3_hmac_panic.cy");
     run.case("modules/hash_pbkdf2_rounds_panic.cy");

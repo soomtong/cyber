@@ -119,6 +119,9 @@
 
 ## 표준 모듈
 
+- 새 모듈 `mime`: `mime.from_path(path)` · `mime.from_ext(ext)`가 확장자로 `Content-Type`을 준다(텍스트는
+  `charset=utf-8`, 모르면 `application/octet-stream`, 약 90개).
+  `encoding.escape_html(s)`: `& < > " '`를 엔티티로 바꾼다.
 - `time.every(d)`: 곧바로, 그다음 `d`마다 틱을 내는 생성기다. 값은 시작부터 센 틱 번호이고, 본문이 늦어 놓친 틱은
   버린다(Go `time.Ticker`와 같다). fiber 안에서는 그 fiber만 기다린다. `d`가 0 이하면 panic이다.
 - `term`: `wrap(s, width)` · `slice(s, start, end)` · `truncate(s, width)`가 표시 너비로 텍스트를 맞추고 스타일을

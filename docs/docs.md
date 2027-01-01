@@ -10223,6 +10223,26 @@ MemoryMax=512M
 A password in `ExecStart` shows in the list of processes, so give the URL of the database in the environment and read it with `os.get_env`. systemd stops a process with `SIGTERM`: `serve` with `{signals: {.interrupt, .terminate}}` finishes the requests in progress first, up to `shutdown_timeout`. nginx sends the request to the next server of the `upstream` when one does not answer. `examples/tasks_api.cy` is a JSON API over [PostgreSQL](#postgresql) made to run this way: a `pg.Pool` per process, JSON errors, `/health`.
 The processes share nothing in memory. State that they must share, such as sessions, caches and counts, goes to a store such as [Redis](#redis): `examples/api_cache.cy` keeps a cache and a rate limit there.
 
+A handler that sends a file sets its type with `mime.from_path(path)`, which reads the extension: `text/html; charset=utf-8` for `index.html`, `image/png` for `logo.png`, and `application/octet-stream` for an extension that it does not know. Text that goes into HTML passes through `encoding.escape_html(s)`, which writes `& < > " '` as entities, so a name that a user typed cannot add markup:
+```cy
+use encoding
+use http_server
+use mime
+use os
+
+fn page(name str) -> http_server.Response:
+    body := '<p>Hello, %{encoding.escape_html(name)}!</p>'
+    var headers Map[str, str] = {}
+    headers['Content-Type'] = mime.from_ext('html')
+    return {headers: move headers, body: body.to_bytes()}
+
+fn file(p str) -> !http_server.Response:
+    var headers Map[str, str] = {}
+    headers['Content-Type'] = mime.from_path(p)
+    return {headers: move headers, body: os.read_file_bytes(p)!}
+```
+`escape_html` is for the text of an element and for an attribute value in quotes. It does not make text safe inside `<script>`, `<style>` or an attribute without quotes, and it does not check a URL in `href` (a `javascript:` URL stays one). A server that sends files that users uploaded also sends `X-Content-Type-Options: nosniff`.
+
 ### Base64 and hex.
 The `encoding` module writes bytes as text and reads them back. It has base64 of RFC 4648 and hex, as Python's `base64` and `bytes.hex`, Go's `encoding/base64` and `encoding/hex`, and JavaScript's `Uint8Array.toBase64` and `toHex`. Encoding takes a `str` or bytes (`[]byte`, `[&]byte`, `[&const]byte`) and gives a `str`. Decoding gives `[]byte`, and `str.from_utf8` reads them as text:
 ```cy

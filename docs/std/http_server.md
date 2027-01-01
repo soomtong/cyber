@@ -47,6 +47,7 @@ scope |s|:
 | `json(value)`, `json(value, status)` | A JSON response. |
 | `redirect(location)`, `redirect(location, status)` | A 302, or another 3xx. |
 | `Options` | `signals`, `stop`, and limits on sizes, times and connections. |
+| `mime.from_path(path)`, `encoding.escape_html(s)` | The type of a file to send, and text made safe for HTML. |
 
 `cyber doc --api http_server` prints every signature.
 

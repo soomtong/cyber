@@ -97,3 +97,36 @@ fn hex_decode(text str) -> Error![]byte:
         case -1 => error.InvalidCharacter
         case -2 => error.InvalidLength
         else => error.InvalidPadding
+
+--| Returns `s` with the five characters that have a meaning in HTML written as entities: `&` as `&amp;`, `<` as
+--| `&lt;`, `>` as `&gt;`, `"` as `&quot;` and `'` as `&#39;`, as lodash's `_.escape` writes them. Go's
+--| `html.EscapeString`, Python's `html.escape` and Bun's `escapeHTML` escape the same five with other entities, which
+--| browsers read the same. The result is safe as the text of an element and as an attribute value in quotes. It is
+--| not safe inside `<script>`, `<style>`, an event attribute such as `onclick`, or an attribute without quotes, and it
+--| does not check a URL in `href` or `src` (a `javascript:` URL stays one).
+--| ```cy
+--| print(encoding.escape_html('<a href="x">Tom & Jerry\'s</a>'))
+--| --> &lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&#39;s&lt;/a&gt;
+--| ```
+fn escape_html(s str) -> str:
+    first := s.index_any(html_special.span()) ?else return s
+    var out []byte = {}
+    out.ensure_cap(s.len() + s.len() / 8 + 16)
+    i := 0
+    at := first
+    while:
+        -- The text up to the next special character goes in one piece.
+        out.append(s[i..at].span())
+        switch s[at]:
+            case '&': out.append('&amp;'.span())
+            case '<': out.append('&lt;'.span())
+            case '>': out.append('&gt;'.span())
+            case '"': out.append('&quot;'.span())
+            else: out.append('&#39;'.span())
+        i = at + 1
+        at = i + (s[i..].index_any(html_special.span()) ?else break)
+    out.append(s[i..].span())
+    -- Only ASCII bytes were replaced, so the text is as valid UTF-8 as it was.
+    return str(out)
+
+-const html_special = '&<>"\''

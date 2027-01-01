@@ -55,4 +55,21 @@ t.eq(error.InvalidLength, encoding.hex_decode('a b').unwrap_error())
 t.eq(error.InvalidCharacter, encoding.hex_decode('zz').unwrap_error())
 t.eq(0, encoding.hex_decode('')!.len())
 
+-- escape_html: the five characters, and the text unchanged when it has none of them.
+t.eq('&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&#39;s&lt;/a&gt;', encoding.escape_html('<a href="x">Tom & Jerry\'s</a>'))
+t.eq('plain 한글 text', encoding.escape_html('plain 한글 text'))
+t.eq('', encoding.escape_html(''))
+t.eq('&amp;amp;', encoding.escape_html('&amp;'))
+t.eq('&lt;&lt;&gt;&gt;', encoding.escape_html('<<>>'))
+t.eq('a&#39;', encoding.escape_html("a'"))
+t.eq('한&amp;글', encoding.escape_html('한&글'))
+t.eq('&quot;', encoding.escape_html('"'))
+t.eq('&lt;a', encoding.escape_html('<a'))
+t.eq('a&gt;', encoding.escape_html('a>'))
+t.eq('a\x00&lt;b', encoding.escape_html('a\x00<b'))
+big := encoding.escape_html('ab&cd'.repeat(1000))
+t.eq(9000, big.len())
+-- Bytes that are not UTF-8 stay as they are.
+t.eq('\xff&lt;', encoding.escape_html('\xff<'))
+
 --cytest: pass

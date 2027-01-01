@@ -21,6 +21,7 @@ test.eq(2, encoding.hex_decode('CA FE')!.len())
 | `base64_decode(text)`, `base64_decode(text, {url: true})` | The bytes, or an `encoding.Error`. |
 | `hex_encode(data)`, `hex_encode(data, {upper: true})` | Two hex digits for each byte. |
 | `hex_decode(text)` | The bytes. Either case of digits. |
+| `escape_html(s)` | `& < > " '` as entities, for text in HTML and quoted attributes. |
 
 `cyber doc --api encoding` prints every signature.
 

@@ -88,6 +88,7 @@ const named_std_mods = [_]StdEntry{
     .{ "http_server", .{ .src = @embedFile("std/http_server.cy") } },
     .{ "coap", .{ .src = @embedFile("std/coap.cy") } },
     .{ "semver", .{ .src = @embedFile("std/semver.cy") } },
+    .{ "mime", .{ .src = @embedFile("std/mime.cy") } },
     .{ "pool", .{ .src = pool_mod.Src, .bind_fn = &pool_mod.bind } },
     .{ "redis", .{ .src = @embedFile("std/redis.cy") } },
     .{ "postgres", .{ .src = pg_mod.Src, .bind_fn = &pg_mod.bind } },

@@ -171,6 +171,7 @@
 - [std_peg](project_std_peg.md) — 표준 모듈 `peg`
 - [std_random](project_std_random.md) — 표준 모듈 `random` (0.5.1)
 - [std_semver](project_std_semver.md) — 표준 모듈 `semver`, npm 범위 문법
+- [mime_escape_html](project_mime_escape_html.md) — 새 모듈 `mime`(확장자 → 타입), `encoding.escape_html`
 - [time_every](project_time_every.md) — `time.every` 틱 생성기, 놓친 틱 버리기
 - [term_layout](project_term_layout.md) — `term`의 줄바꿈 · 자르기 · 표 · 커서 · 진행 표시줄
 - [std_regex](project_std_regex.md) — 표준 모듈 `regex`

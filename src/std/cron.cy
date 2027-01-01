@@ -6,8 +6,8 @@ use time
 --| use time
 --|
 --| s := cron.parse('30 9 * * mon-fri')!
---| seoul := time.zone('Asia/Seoul')!
---| after := seoul.datetime(2027, 1, 1, 12, 0, 0)!
+--| kst := time.zone_from_posix('KST-9')!    -- time.zone('Asia/Seoul') where the system has a zone database
+--| after := kst.datetime(2027, 1, 1, 12, 0, 0)!
 --| print(s.next(after).?)    -- 2027-01-04T09:30:00+09:00
 --| ```
 --| The fields are those of Vixie cron, in order: minute (0-59), hour (0-23), day of the month (1-31), month (1-12 or

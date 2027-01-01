@@ -6752,6 +6752,34 @@ fn caseFactor(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node) !?*
 }
 
 
+/// Whether the local that the path `expr` starts from is in `c.ir.local_writes[writes..]`: the statement assigned it.
+fn rootWritten(c: *cy.Chunk, expr: *ir.Expr, writes: usize) bool {
+    const root = placeLocalRoot(expr) orelse return false;
+    if (root.code != .local) return false;
+    const id = root.cast(.local).id;
+    // A hidden local of the statement is set by it.
+    const local = liveLocalOfIr(c, id) orelse return false;
+    if (c.varStack.items[local].inner.local.hidden) return false;
+    for (c.ir.local_writes.items[@min(writes, c.ir.local_writes.items.len)..]) |w| {
+        if (w == id) return true;
+    }
+    return false;
+}
+
+/// Whether the path `expr` starts from the local with the IR id `id`.
+fn rootIsLocal(expr: *ir.Expr, id: u8) bool {
+    const root = placeLocalRoot(expr) orelse return false;
+    return root.code == .local and root.cast(.local).id == id;
+}
+
+/// The name of the local that the path `expr` starts from.
+fn rootName(c: *cy.Chunk, expr: *ir.Expr) []const u8 {
+    const root = placeLocalRoot(expr) orelse return "?";
+    if (root.code != .local) return "?";
+    const id = liveLocalOfIr(c, root.cast(.local).id) orelse return "?";
+    return c.varStack.items[id].name();
+}
+
 /// Whether `expr` is a path that `cloneSlicePath` can copy and that reads the same place again. The path consists of
 /// fields, dereferences, unwraps, elements of slices and values of maps (`@index_addr`). The index must be a constant,
 /// a string literal or a local.
@@ -7624,7 +7652,9 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 if (mapEntryPath(c, list) and !condUsable(c, blist.cond)) {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list that a branch expression gives, so the borrow cannot be checked while a local keeps it. Keep the value of the branch expression in a local first.", &.{v(placeText(c, pl.node))}, pl.node);
                 }
-                if (!slicePath(c, list, null)) {
+                // A local that the statement assigns after the branch expression (`v, o = &first(o ?else &a).ns[0], none`)
+                // holds another list when the path is read again.
+                if (!slicePath(c, list, writes) or rootWritten(c, list, writes)) {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again after the statement (a computed index or a call), so the borrow cannot be checked while a local keeps it. Compute the index or the list in a statement before this one.", &.{v(c.nodeString(list.node))}, list.node);
                 }
                 try places.append(c.alloc, .{ .place = list, .ex = pl.ex, .node = pl.node, .slice = true, .elems = true, .cond = blist.cond });
@@ -7687,6 +7717,12 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                     return c.reportErrorFmt("`{}` borrows into the elements of a list that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the list in a local first.", &.{v(placeText(c, place.node))}, place.node);
                 }
                 continue;
+            }
+            // The local that the path starts from holds another value after the statement (`v, p = &first(p).ns[0], &c`),
+            // so the mark would read another list. The local that keeps the borrow itself
+            // (`cur = &cur.kids[0]`) is marked where the borrow is taken, through what it held before.
+            if (rootWritten(c, slice, writes) and !rootIsLocal(slice, p.target_ir)) {
+                return c.reportErrorFmt("`{}` keeps a borrow into the elements of a list that `{}` reaches, which the same statement changes, so the list cannot be checked after it. Change `{}` in another statement.", &.{v(placeText(c, place.node)), v(rootName(c, slice)), v(rootName(c, slice))}, place.node);
             }
             // The mark reads the path of a branch again whichever branch ran (N-220). A map entry with a `str` key is
             // often looked up in the branch that checked it (`if (m.contains(key)) &m[key][0] else ...`), so such a

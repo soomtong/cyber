@@ -27,7 +27,6 @@ const zErrFunc = cy.core.zErrFunc;
 const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "aead_seal_", zErrFunc(aeadSeal) },
     .{ "aead_open_", zErrFunc(aeadOpen) },
-    .{ "sign_generate_", zErrFunc(signGenerate) },
     .{ "sign_public_", zErrFunc(signPublic) },
     .{ "sign_", zErrFunc(sign) },
     .{ "verify_", zErrFunc(verify) },
@@ -97,26 +96,6 @@ fn aeadOpen(t: *cy.Thread) anyerror!C.Ret {
 
 const Ed25519 = crypto.sign.Ed25519;
 const EcdsaP256 = crypto.sign.ecdsa.EcdsaP256Sha256;
-
-/// `fn sign_generate_(alg int, secret [&]byte)`: a new secret key of 32 bytes from the secure source: the seed of
-/// Ed25519 (RFC 8032) or the scalar of ECDSA P-256.
-fn signGenerate(t: *cy.Thread) anyerror!C.Ret {
-    const alg = t.param(i64);
-    const out = t.param(cy.heap.Span).items(u8);
-    if (out.len != 32) return error.BadLength;
-    switch (alg) {
-        0 => {
-            const kp = Ed25519.KeyPair.generate(stdx.io());
-            @memcpy(out, &kp.secret_key.seed());
-        },
-        1 => {
-            const kp = EcdsaP256.KeyPair.generate(stdx.io());
-            @memcpy(out, &kp.secret_key.toBytes());
-        },
-        else => return error.BadAlgorithm,
-    }
-    return C.RetOk;
-}
 
 fn ed25519Pair(secret: []const u8) ?Ed25519.KeyPair {
     if (secret.len != 32) return null;

@@ -137,12 +137,14 @@ type KeyPair:
     secret []byte
     public []byte
 
---| Returns a new key pair from the secure source of the system.
+--| Returns a new key pair from the secure source of the system. Panics when the system has no secure source.
 fn generate(alg SignAlg) -> KeyPair:
-    secret := []byte(32, 0)
-    sign_generate_(int(alg), secret)
-    return key_pair(alg, secret) !else:
-        panic('A new secret key was not valid.')
+    -- `random.secure_bytes` has no fallback: it panics when the system gives no entropy. A random ECDSA scalar is at
+    -- or above the order of the curve with a chance of about 2^-32, so the loop almost never runs twice.
+    while:
+        pair := key_pair(alg, random.secure_bytes(32)) !else:
+            continue
+        return pair
 
 --| Returns the key pair of a secret key of 32 bytes that was saved before. `error.Format` when it is not a valid
 --| secret key of `alg` (an ECDSA scalar of 0 or not below the order of the curve).
@@ -272,7 +274,6 @@ fn hkdf(alg hash.Algorithm, ikm [&const]byte, salt [&const]byte, info [&const]by
 
 #[bind] -fn aead_seal_(cipher int, key [&const]byte, nonce [&const]byte, plain [&const]byte, ad [&const]byte, out [&]byte)
 #[bind] -fn aead_open_(cipher int, key [&const]byte, nonce [&const]byte, sealed [&const]byte, ad [&const]byte, out [&]byte) -> bool
-#[bind] -fn sign_generate_(alg int, secret [&]byte)
 #[bind] -fn sign_public_(alg int, secret [&const]byte, out [&]byte) -> bool
 #[bind] -fn sign_(alg int, secret [&const]byte, public [&const]byte, msg [&const]byte, out [&]byte) -> bool
 #[bind] -fn verify_(alg int, public [&const]byte, msg [&const]byte, sig [&const]byte) -> bool

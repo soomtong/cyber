@@ -2117,7 +2117,9 @@ does not borrow itself (a local borrow `r`, a call, the option or the default sp
 elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.
 So is a list that a `scope` call returns (`v := &firstl(&ys)[0].ns[0]` is the error '... borrows into the elements of a
 list that cannot be found again after the statement, ...'), while `r := firstl(&ys)` and then `v := &r[0].ns[0]` is
-checked. So is a list behind a reference that a global holds, lent to a `scope` call (`r := fstp(gp)`, `fstp(&gp.*)`,
+checked. A loop or a `switch` case that reads an element of a list in what a `scope` call returned is the same error
+(`for fh(&hs).its[0].ns.span() |v|`, `switch xc(&x).cs[0]:` with a case that borrows the payload: '... is in the elements
+of a list that cannot be found again after the statement, so it cannot be checked while a loop or a case reads it.'). So is a list behind a reference that a global holds, lent to a `scope` call (`r := fstp(gp)`, `fstp(&gp.*)`,
 `fstp(gq.?)` of `gq ?^P` or `fstp(gh.r)` of a field, for `gp ^P`, where `fstp` returns `&t.rows[0][1]`): the call holds a copy of the reference that ends with the statement.
 Keep the reference in a local first (`q := gp`, then `r := fstp(q)`). A call marks only the outer lists that its `scope` argument lends, so a local or a loop cannot keep what a
 `scope` function returns from a list inside an element of such a list (`fn (scope &H) fst() -> scope &It: return

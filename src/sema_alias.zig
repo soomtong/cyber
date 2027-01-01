@@ -7370,7 +7370,17 @@ fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     while (try sliceOfPlace(c, cur)) |slice| {
         if (try behindRef(c, cur)) break;
         cur = slice;
-        if (!slicePath(c, slice, null)) continue;
+        if (!slicePath(c, slice, null)) {
+            // A list in what a `scope` call returned (`fh(&hs).its` of `for fh(&hs).its[0].ns.span() |v|`) holds what the
+            // loop reads in an element, and it cannot be found again to mark that element (N-358), as for a local
+            // (N-321).
+            if (isManagedSlice(c, slice.type) and elemType(slice).isManaged()) {
+                if (tempCallUnder(c, slice)) |call| if (scopeCalleeOf(c, call) != null and !isResultOf(c, slice, call)) {
+                    return c.reportErrorFmt("`{}` is in the elements of a list that cannot be found again after the statement, so it cannot be checked while a loop or a case reads it. Keep the list in a local first.", &.{v(c.nodeString(place.node))}, place.node);
+                };
+            }
+            continue;
+        }
         _ = try markSliceBuffer(c, slice, false, false, false, node, null);
     }
     // A list in what a `scope` call of the program returned (`for g0(&g).ns |&x|`, `for b.fst().ns |&x|`): the lists

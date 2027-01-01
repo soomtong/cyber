@@ -119,6 +119,9 @@
 
 ## 표준 모듈
 
+- `http_server`에 쿠키와 CSRF를 더했다: `req.cookie(name)` · `req.cookies()`, `Cookie`(`http_only`, `same_site: .lax`가
+  기본) · `res.set_cookie(c)`(쿠키마다 `Set-Cookie` 한 줄), `csrf_token(secret, session)` · `csrf_verify`. 깨지는 변경:
+  `headers`의 `Set-Cookie`는 이제 핸들러 오류(500)다. `cookies`를 쓴다.
 - `os`에 시스템 정보를 더했다: `uptime`, `memory`(`total`, `available`), `process_memory`(RSS), `disk_usage(path)`
   (`total`, `free`, `available`), `load_avg`(Windows는 `none`), `user`(`name`, `uid`, `gid`).
 - 새 모듈 `mime`: `mime.from_path(path)` · `mime.from_ext(ext)`가 확장자로 `Content-Type`을 준다(텍스트는

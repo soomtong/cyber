@@ -171,6 +171,7 @@
 - [std_peg](project_std_peg.md) — 표준 모듈 `peg`
 - [std_random](project_std_random.md) — 표준 모듈 `random` (0.5.1)
 - [std_semver](project_std_semver.md) — 표준 모듈 `semver`, npm 범위 문법
+- [http_cookie_csrf](project_http_cookie_csrf.md) — `http_server`의 쿠키(`Response.cookies`) · CSRF 토큰
 - [os_sysinfo](project_os_sysinfo.md) — `os.uptime` · `memory` · `process_memory` · `disk_usage` · `load_avg` · `user`
 - [mime_escape_html](project_mime_escape_html.md) — 새 모듈 `mime`(확장자 → 타입), `encoding.escape_html`
 - [time_every](project_time_every.md) — `time.every` 틱 생성기, 놓친 틱 버리기

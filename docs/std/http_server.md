@@ -41,8 +41,10 @@ scope |s|:
 | --- | --- |
 | `serve(listener, handler, opts)` | Runs handlers as fibers on one thread. They can share state without locks. |
 | `serve_parallel(listener, handler, opts)` | Runs each handler on a thread. For work that computes or may panic. |
-| `Request` | `method`, `path`, `query`, `headers`, `body`, `remote` (the client's address), `header(name)`, `text()`. |
-| `Response` | `status` (200), `headers`, `body` (bytes). |
+| `Request` | `method`, `path`, `query`, `headers`, `body`, `remote` (the client's address), `header(name)`, `text()`, `cookie(name)`, `cookies()`. |
+| `Response` | `status` (200), `headers`, `body` (bytes), `cookies`, `set_cookie(cookie)`, `delete_cookie(name)`. |
+| `Cookie`, `SameSite` | A cookie to set: `name`, `value`, `path`, `domain`, `max_age`, `secure`, `http_only`, `same_site`. |
+| `csrf_token(secret, session)`, `csrf_verify(token, secret, session)` | A signed token against cross-site request forgery. |
 | `text(body)`, `text(body, status)` | A `text/plain` response. |
 | `json(value)`, `json(value, status)` | A JSON response. |
 | `redirect(location)`, `redirect(location, status)` | A 302, or another 3xx. |

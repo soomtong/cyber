@@ -10218,7 +10218,7 @@ The limits are on from the start. Set the options to change them:
 | `max_requests` | 256 (`serve_parallel` only) | 503 |
 | `shutdown_timeout` | 10 s | the handlers are cancelled (`serve`) or left behind (`serve_parallel`) |
 
-The server is meant for a trusted network, or to run behind a proxy that does TLS, such as nginx. Keep `idle_timeout` longer than that of the proxy (60 seconds in nginx), so that the proxy does not send a request on a connection that the server is closing. A request that two servers could read differently is refused with 400: two lengths, a length together with `Transfer-Encoding`, a space before the colon of a header, a `Host` that is not one. A chunked request body is a 501. nginx turns it into one with a length by default. Streamed responses, `Upgrade` and a router are not there yet. `headers` is a map, so a response has one `Set-Cookie`.
+The server is meant for a trusted network, or to run behind a proxy that does TLS, such as nginx. Keep `idle_timeout` longer than that of the proxy (60 seconds in nginx), so that the proxy does not send a request on a connection that the server is closing. A request that two servers could read differently is refused with 400: two lengths, a length together with `Transfer-Encoding`, a space before the colon of a header, a `Host` that is not one. A chunked request body is a 501. nginx turns it into one with a length by default. Streamed responses, `Upgrade` and a router are not there yet.
 
 Behind nginx, `req.remote` is the address of nginx. nginx tells the address of the client in a header that it sets, such as `X-Real-IP`. Trust that header only when the request came from nginx, since a client can send it too:
 ```cy
@@ -10256,6 +10256,33 @@ MemoryMax=512M
 ```
 A password in `ExecStart` shows in the list of processes, so give the URL of the database in the environment and read it with `os.get_env`. systemd stops a process with `SIGTERM`: `serve` with `{signals: {.interrupt, .terminate}}` finishes the requests in progress first, up to `shutdown_timeout`. nginx sends the request to the next server of the `upstream` when one does not answer. `examples/tasks_api.cy` is a JSON API over [PostgreSQL](#postgresql) made to run this way: a `pg.Pool` per process, JSON errors, `/health`.
 The processes share nothing in memory. State that they must share, such as sessions, caches and counts, goes to a store such as [Redis](#redis): `examples/api_cache.cy` keeps a cache and a rate limit there.
+
+`req.cookie(name)` reads a cookie that the client sent, and `req.cookies()` all of them. `res.set_cookie(cookie)` adds a `Set-Cookie` header for each cookie, which `headers` cannot do, since it is a map. A `Cookie` needs only `name` and `value`: it is for the whole site (`path: '/'`), hidden from scripts (`http_only`) and left out of most requests from other sites (`same_site: .lax`). `max_age` gives the seconds that it lasts, and `res.delete_cookie(name)` removes it. Give `secure: true` on HTTPS. A name that starts with `__Host-` keeps a session cookie from being set by a subdomain: it needs `secure`, `path: '/'` and no `domain`. A value with a space, `"`, `,`, `;` or `\`, and a `Set-Cookie` in `headers`, make the response an error of the handler (500), so encode such a value first. So do a path that does not start with `/`, a domain that is not a host name, and a `__Host-` or `__Secure-` cookie without what its prefix needs.
+
+A form that changes something also needs a token against cross-site request forgery (CSRF): a page of another site can send the form, with the cookies of the user, but cannot read the token. `http_server.csrf_token(secret, session)` makes one, signed with `secret` and bound to the session. `csrf_verify(token, secret, session)` checks it, for 24 hours or the `max_age` given:
+```cy
+use http_server
+use os
+use random
+use url
+
+-- A key of 16 bytes or more that only the server knows.
+fn secret() -> str:
+    return os.get_env('CSRF_SECRET') ?else panic('Set CSRF_SECRET.')
+
+fn form(req &http_server.Request) -> !http_server.Response:
+    sid := req.cookie('sid') ?else random.uuid4()
+    if req.method == 'POST':
+        fields := url.parse_query(req.text()!)!
+        if !http_server.csrf_verify(fields.get('csrf') ?else '', secret(), sid):
+            return http_server.text('Forbidden', 403)
+        return http_server.redirect('/done', 303)
+    token := http_server.csrf_token(secret(), sid)
+    res := http_server.text('<form method="post"><input type="hidden" name="csrf" value="%{token}">...</form>')
+    res.headers['Content-Type'] = 'text/html; charset=utf-8'
+    res.set_cookie({name: 'sid', value: sid, secure: true})
+    return res
+```
 
 A handler that sends a file sets its type with `mime.from_path(path)`, which reads the extension: `text/html; charset=utf-8` for `index.html`, `image/png` for `logo.png`, and `application/octet-stream` for an extension that it does not know. Text that goes into HTML passes through `encoding.escape_html(s)`, which writes `& < > " '` as entities, so a name that a user typed cannot add markup:
 ```cy

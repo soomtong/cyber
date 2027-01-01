@@ -1,6 +1,9 @@
+use encoding
+use hash
 use json_ 'json'
 use net
 use os
+use random
 use time
 
 --| An HTTP/1.1 server on top of `net`. `serve` and `serve_parallel` answer the requests of a listener with a function
@@ -77,6 +80,131 @@ fn (&Request) header(name str) -> ?str:
 fn (&Request) text() -> Utf8Error!str:
     return str.from_utf8(self.body)
 
+--| The value of the cookie `name` that the client sent, or `none`. A value in double quotes comes without them. When
+--| the client sent the name twice, as for two cookies with other paths, the first counts: browsers send the one with the
+--| longer path first. To read several, `cookies` reads the header once.
+--|
+--| A subdomain can set a cookie with the same name for the whole domain. A session cookie named `__Host-sid` cannot be
+--| set that way.
+fn (&Request) cookie(name str) -> ?str:
+    header := self.headers.get('cookie') ?else return none
+    for header.split(';') |part|:
+        pair := part.trim()
+        eq := pair.index('=') ?else continue
+        if name.len() > 0 and pair[0..eq].trim() == name:
+            return unquote(pair[eq + 1..].trim())
+    return none
+
+--| The cookies that the client sent, by name. When a name came twice, the first value counts, as in `cookie`.
+fn (&Request) cookies() -> Map[str, str]:
+    var out Map[str, str] = {}
+    header := self.headers.get('cookie') ?else return out
+    for header.split(';') |part|:
+        pair := part.trim()
+        eq := pair.index('=') ?else continue
+        name := pair[0..eq].trim()
+        if name.len() > 0 and !out.contains(name):
+            out[name] = unquote(pair[eq + 1..].trim())
+    return out
+
+-fn unquote(v str) -> str:
+    if v.len() >= 2 and v.starts_with('"') and v.ends_with('"'):
+        return v[1..v.len() - 1]
+    return v
+
+--| Which requests from other sites carry a cookie: its `SameSite` attribute.
+type SameSite enum:
+    --| Only requests from the site itself.
+    case strict
+    --| Also a link from another site that the user follows (a `GET`). Browsers take this for a cookie without
+    --| `SameSite`.
+    case lax
+    --| All requests, also a form or a script of another site. The cookie must be `secure`.
+    case none
+
+--| A cookie that a response sets with a `Set-Cookie` header (RFC 6265). Only `name` and `value` are needed:
+--| ```cy
+--| res.set_cookie({name: 'sid', value: id, secure: true, max_age: 7 * 24 * 3600})
+--| ```
+--| The defaults keep it from scripts (`http_only`) and from most requests of other sites (`same_site: .lax`). Give
+--| `secure: true` when the site is on HTTPS, so that it is never sent without TLS.
+type Cookie:
+    --| A token: letters, digits and ``!#$%&'*+-.^_`|~``.
+    name      str
+    --| What the client sends back. It may not have spaces, `"`, `,`, `;`, `\\` or control characters: encode other
+    --| text with `url.encode_component` or base64 (`encoding.base64_encode(x, {url: true})`).
+    value     str
+    --| The paths that get it: `/` is all of the site.
+    path      str = '/'
+    --| `''` keeps it to the host that set it. A domain such as `example.com` sends it to its subdomains too.
+    domain    str = ''
+    --| The seconds that it lasts. `none` ends it when the browser closes, and `0` removes it at once.
+    max_age   ?int = none
+    --| Only over HTTPS.
+    secure    bool = false
+    --| Not readable by scripts in the page (`document.cookie`).
+    http_only bool = true
+    same_site SameSite = .lax
+
+--| The value of the `Set-Cookie` header: `sid=abc; Path=/; Max-Age=60; HttpOnly; SameSite=Lax`. It does not check
+--| the cookie: the server does that when it sends a response.
+fn (&Cookie) text() -> str:
+    var parts []str = {'%{self.name}=%{self.value}'}
+    if self.path.len() > 0:
+        parts << 'Path=%{self.path}'
+    if self.domain.len() > 0:
+        parts << 'Domain=%{self.domain}'
+    if self.max_age |age|:
+        parts << 'Max-Age=%{age}'
+    if self.secure:
+        parts << 'Secure'
+    if self.http_only:
+        parts << 'HttpOnly'
+    site := switch self.same_site:
+        case .strict => 'Strict'
+        case .lax => 'Lax'
+        case .none => 'None'
+    parts << 'SameSite=%{site}'
+    return parts.join('; ')
+
+-- Whether `d` is empty or a host name for `Domain`: letters, digits, `-` and `.`, with one `.` before it at most.
+-fn is_cookie_domain(d str) -> bool:
+    name := if (d.starts_with('.')) d[1..] else d
+    if d.len() > 0 and name.len() == 0:
+        return false
+    for name |b|:
+        if !((b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or (b >= '0' and b <= '9') or b == '-' or b == '.'):
+            return false
+    return !name.starts_with('.') and !name.contains('..')
+
+-- Why a cookie cannot be sent, as `bad_response` tells it.
+-fn bad_cookie(c &Cookie) -> ?str:
+    if !is_token(c.name):
+        return 'a cookie name is not a token'
+    for c.value |b|:
+        if b <= ' ' or b >= 0x7f or b == '"' or b == ',' or b == ';' or b == '\\':
+            return 'the value of the cookie `%{c.name}` has a character that a cookie cannot have'
+    if c.path.len() > 0:
+        if !c.path.starts_with('/'):
+            return 'the path of the cookie `%{c.name}` does not start with `/`'
+        for c.path |b|:
+            if b < ' ' or b >= 0x7f or b == ';':
+                return 'the path of the cookie `%{c.name}` has a character that a path of a cookie cannot have'
+    if !is_cookie_domain(c.domain):
+        return 'the domain of the cookie `%{c.name}` is not a host name'
+    -- Browsers drop a cookie with one of these prefixes that does not keep their rules (RFC 6265bis, 4.1.3).
+    lower := c.name.lower()
+    if (lower.starts_with('__secure-') or lower.starts_with('__host-')) and !c.secure:
+        return 'the cookie `%{c.name}` needs `secure` for its prefix'
+    if lower.starts_with('__host-') and (c.path != '/' or c.domain.len() > 0):
+        return 'the cookie `%{c.name}` needs `path: \'/\'` and no `domain` for its prefix `__Host-`'
+    if c.max_age |age|:
+        if age < 0:
+            return 'the cookie `%{c.name}` has a `max_age` below 0'
+    if c.same_site == .none and !c.secure:
+        return 'the cookie `%{c.name}` has `same_site: .none` without `secure`, which browsers refuse'
+    return none
+
 --| What a handler answers. The server adds `Date`, `Content-Length` and `Connection`.
 type Response:
     status  int = 200
@@ -85,6 +213,18 @@ type Response:
     --| (500).
     headers Map[str, str] = {}
     body    []byte = {}
+    --| The cookies to set, each with a `Set-Cookie` header of its own. A `Set-Cookie` in `headers` is an error of the
+    --| handler: a header that comes more than once cannot be a key of the map.
+    cookies []Cookie = {}
+
+--| Adds `cookie` to the cookies that the response sets.
+fn (&&Response) set_cookie(cookie Cookie):
+    self.cookies << cookie
+
+--| Tells the client to remove the cookie `name` of the whole site (`path: '/'`). A cookie with another path or a
+--| domain needs a `set_cookie` with those and `max_age: 0`.
+fn (&&Response) delete_cookie(name str):
+    self.cookies << Cookie{name: name, value: '', max_age: 0}
 
 --| A response with a text (`text/plain`).
 fn text(body str) -> Response:
@@ -452,8 +592,13 @@ fn (&Ending) @deinit():
         switch e.key.lower():
             case 'content-length', 'transfer-encoding', 'connection':
                 return 'the server sets the header `%{e.key}`'
+            case 'set-cookie':
+                return 'a `Set-Cookie` goes in `cookies`, not in `headers`'
             else:
                 pass
+    for res.cookies |c|:
+        if bad_cookie(&c) |why|:
+            return why
     return none
 
 -fn send(s ^Server, c ^Client, res &Response, is_head bool, keep bool) -> !void:
@@ -463,6 +608,8 @@ fn (&Ending) @deinit():
         if e.key.lower() == 'date':
             has_date = true
         head << '%{e.key}: %{e.value}\r\n'
+    for res.cookies |cookie|:
+        head << 'Set-Cookie: %{cookie.text()}\r\n'
     if !has_date:
         head << 'Date: %{now_date(s)}\r\n'
     -- A 204, a 205 and a 304 have no body. Only the 205 tells its length then (RFC 9110, 8.6 and 15.3.6).
@@ -715,3 +862,55 @@ fn (&Ending) @deinit():
         case 504 => 'Gateway Timeout'
         case 505 => 'HTTP Version Not Supported'
         else => ''
+
+--| Returns a token against cross-site request forgery (CSRF) for the session `session`, signed with `secret` by
+--| HMAC-SHA-256, like Bun's `CSRF.generate`. Put it in a hidden field of each form (or a header that a script sends),
+--| and check it with `csrf_verify` when the form comes back. A page of another site cannot read it, so it cannot send
+--| a request that has it.
+--|
+--| `session` binds the token to one user: the id of the session, or a random value that the server keeps in a cookie
+--| of its own. A token of one session does not pass for another, and an empty `session` panics. A token can be used
+--| again until it is too old: it is not spent by `csrf_verify`. `secret` is a key of at least 16 bytes that only the
+--| server knows, such as `os.get_env('CSRF_SECRET')`; it panics when it is shorter.
+--| ```cy
+--| token := http_server.csrf_token(secret, sid)
+--| page := '<input type="hidden" name="csrf" value="%{token}">'
+--| ```
+fn csrf_token(secret str, session str) -> str:
+    check_secret(secret)
+    if session.len() == 0:
+        panic('Expected a session for the CSRF token, found an empty one.')
+    nonce := encoding.base64_encode(random.secure_bytes(12), {url: true, pad: false})
+    body := '%{nonce}.%{time.now().unix()}'
+    return '%{body}.%{csrf_sign(secret, session, body)}'
+
+--| Returns whether `token` is one that `csrf_token` made with `secret` for `session` in the last 24 hours.
+fn csrf_verify(token str, secret str, session str) -> bool:
+    return csrf_verify(token, secret, session, time.hours(24))
+
+--| Returns whether `token` is one that `csrf_token` made with `secret` for `session`, no longer than `max_age` ago. The
+--| time of the comparison does not depend on where the signature differs.
+fn csrf_verify(token str, secret str, session str, max_age time.Duration) -> bool:
+    check_secret(secret)
+    dot := token.last_index('.') ?else return false
+    body := token[0..dot]
+    if !hash.equal(token[dot + 1..].span(), csrf_sign(secret, session, body).span()):
+        return false
+    at := body.index('.') ?else return false
+    sec := int.parse(body[at + 1..]) !else return false
+    now := time.now().unix()
+    if sec < 0:
+        return false
+    -- A token from the future: a clock that moved back, by a minute at most.
+    if sec > now + 60:
+        return false
+    return time.seconds(now - sec) <= max_age
+
+-fn check_secret(secret str):
+    if secret.len() < 16:
+        panic('Expected a CSRF secret of 16 bytes or more, found %{secret.len()}.')
+
+-fn csrf_sign(secret str, session str, body str) -> str:
+    -- The length of `session` first, so that no other session and body give the same message.
+    d := hash.hmac(.sha256, secret, '%{session.len()}:%{session}:%{body}')
+    return encoding.base64_encode(d.bytes, {url: true, pad: false})

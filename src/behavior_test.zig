@@ -1762,6 +1762,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_unix_udp.cy");
             run.case("modules/net_multicast.cy");
             run.case("modules/http_server.cy");
+            run.case("modules/http_server_cookie.cy");
             run.case("modules/http_server_parallel.cy");
             run.case("modules/http_server_parallel_unsendable_panic.cy");
             run.case("modules/net_thread_panic.cy");

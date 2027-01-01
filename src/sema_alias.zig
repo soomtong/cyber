@@ -4076,6 +4076,9 @@ pub fn beginBranchTag(c: *cy.Chunk, n: usize, target_t: ?*cy.Type) ?BranchTag {
 pub fn endBranchTag(c: *cy.Chunk, tag_ptr: *?BranchTag, leaf: usize, res_t: *cy.Type, created_start: usize, vals_start: usize, node: *ast.Node) !void {
     const tag = tag_ptr.* orelse return markUntagged(c, res_t, created_start, vals_start);
     if (!res_t.info.borrow_only) {
+        // A branch that gives no value (`panic(...)`, `return`) says nothing of the type. A later branch can have
+        // written conditions with the field, which must then stay.
+        if (leaf != 1 or res_t.id() == bt.Never or !c.block().endReachable) return;
         // The value is no borrow: the field goes back when no expression took a later one.
         tag_ptr.* = null;
         for (c.alias_branch_tags.items) |*t| {

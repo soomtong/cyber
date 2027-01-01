@@ -30,6 +30,7 @@ test.eq(32, random.token_hex(16).len())
 | `Rng(n)`, `Rng()` | A generator of its own, with the methods above. |
 | `secure_bytes(n)`, `secure_int(r)` | From the secure source of the system. |
 | `token_hex(n)`, `uuid4()` | `2 * n` hex digits; a random UUID. |
+| `uuid7()`, `uuid5(ns, name)` | A UUID that sorts by time; the same UUID for a namespace (`ns_dns`, `ns_url`) and a name. |
 
 `cyber doc --api random` prints every signature. The manual section is [Random numbers](../docs.md#random-numbers).
 

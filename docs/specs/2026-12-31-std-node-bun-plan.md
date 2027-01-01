@@ -271,7 +271,7 @@
 - [ ] 3.6 `time.every`
 - [ ] 3.7 시스템 정보
 - [ ] 3.8 MIME · `escape_html`
-- [ ] 3.9 `uuid5` · `uuid7`
+- [x] 3.9 `uuid5` · `uuid7`(2027-01-01, `project_std_random.md` 끝 절)
 - [ ] 3.10 쿠키 · CSRF(헤더 여러 줄 먼저)
 - [ ] 4.1 테스트 러너 + `diff` + `bench`
 - [ ] 4.2 `archive`(결정 대기)

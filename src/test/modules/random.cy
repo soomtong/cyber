@@ -1,5 +1,6 @@
 use random
 use t 'test'
+use time
 
 -- The stream of a seed is promised by the manual. The first values are those of the reference C code of
 -- SplitMix64 and Xoshiro256++ (https://prng.di.unimi.it/xoshiro256plusplus.c).
@@ -148,5 +149,40 @@ for {8, 13, 18, 23} |i|:
     t.eq('-', id[i..i + 1])
 t.eq(id.lower(), id)
 t.assert(random.uuid4() != id)
+
+-- uuid5: the same UUID for a namespace and a name (RFC 9562 A.4, Python's `uuid.uuid5`).
+t.eq('2ed6657d-e927-568b-95e1-2665a8aea6a2', random.uuid5(random.ns_dns, 'www.example.com'))
+t.eq('886313e1-3b8a-5372-9b90-0c9aee199e5d', random.uuid5(random.ns_dns, 'python.org'))
+t.eq('4c565f0d-3f5a-5890-b41b-20cf47701c5e', random.uuid5(random.ns_url, 'http://python.org/'))
+t.eq(random.uuid5(random.ns_dns, 'python.org'), random.uuid5(random.ns_dns.upper(), 'python.org'))
+t.eq('5', random.uuid5(random.ns_oid, '')[14..15])
+-- A UUID that another one made can be a namespace.
+t.eq(random.uuid5(id, 'a'), random.uuid5(id, 'a'))
+t.assert(random.uuid5(id, 'a') != random.uuid5(id, 'b'))
+
+-- uuid7: version 7, the time in milliseconds first, and always increasing.
+fn hex_value(s str) -> int:
+    n := 0
+    for s |b|:
+        n = n * 16 + (if (b >= 'a') int(b - 'a') + 10 else int(b - '0'))
+    return n
+
+before := time.now().unix_millis()
+first := random.uuid7()
+after := time.now().unix_millis()
+t.eq(36, first.len())
+t.eq('7', first[14..15])
+t.assert({'8', '9', 'a', 'b'}.contains(first[19..20]))
+for {8, 13, 18, 23} |i|:
+    t.eq('-', first[i..i + 1])
+t.eq(first.lower(), first)
+ms := hex_value(first[0..8] + first[9..13])
+t.assert(ms >= before and ms <= after)
+var prev str = first
+for 0..2000:
+    next := random.uuid7()
+    t.assert(next > prev)
+    prev = next
+
 
 --cytest: pass

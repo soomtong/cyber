@@ -265,12 +265,79 @@ fn uuid4() -> str:
     bytes := secure_bytes(16)
     bytes[6] = (bytes[6] && 0x0f) || 0x40
     bytes[8] = (bytes[8] && 0x3f) || 0x80
+    return uuid_text(bytes)
+
+--| Returns a UUID of version 7 (RFC 9562): 48 bits of Unix milliseconds, then a counter and secure random bits, in
+--| the form of `uuid4`: `'019b7a2c-3f10-7c4e-9a61-5d0b2e8f4c17'`. They sort by the time they were made, so they
+--| suit the keys of a database, whose index grows at its end. The UUIDs of one process increase in the order they are
+--| made, also across threads and when the clock goes back: in the same millisecond a 42-bit counter goes up, as in Python 3.14's
+--| `uuid.uuid7()`. Like Bun's `randomUUIDv7()` and Rust's `Uuid::now_v7()`.
+--| The time in it tells when the UUID was made, so use `uuid4` where that must not be known.
+fn uuid7() -> str:
+    bytes := []byte(16, 0)
+    if !uuid7_fill_(bytes.span()):
+        panic('The system has no secure random source.')
+    return uuid_text(bytes)
+
+--| The namespaces of RFC 9562 for `uuid5`: names that are domain names (`'example.com'`), URLs, ISO OIDs and X.500
+--| distinguished names.
+const ns_dns  = '6ba7b810-9dad-11d1-80b4-00c04fd430c8'
+const ns_url  = '6ba7b811-9dad-11d1-80b4-00c04fd430c8'
+const ns_oid  = '6ba7b812-9dad-11d1-80b4-00c04fd430c8'
+const ns_x500 = '6ba7b814-9dad-11d1-80b4-00c04fd430c8'
+
+--| Returns the UUID of version 5 (RFC 9562) of `name` in the namespace `namespace`, a UUID such as `random.ns_dns`:
+--| the same UUID for the same two, made from their SHA-1. `random.uuid5(random.ns_dns, 'python.org')` is
+--| `'886313e1-3b8a-5372-9b90-0c9aee199e5d'`, as Python's `uuid.uuid5(uuid.NAMESPACE_DNS, 'python.org')`.
+--| The namespace comes first, as in Python and Rust (Bun's `randomUUIDv5` takes the name first). It is 36
+--| characters with hex digits of either case; another form panics.
+fn uuid5(namespace str, name str) -> str:
+    ns := uuid_bytes(namespace) ?else panic('Expected a UUID of 36 characters, such as `random.ns_dns`, for the namespace.')
+    bytes := []byte(16, 0)
+    uuid5_fill_(bytes.span(), ns.span(), name)
+    return uuid_text(bytes)
+
+-- See `random.zig`.
+#[bind] -fn uuid7_fill_(buf [&]byte) -> bool
+#[bind] -fn uuid5_fill_(buf [&]byte, ns [&]byte, name str)
+
+-- The 16 bytes of a UUID as 36 lower-case characters.
+-fn uuid_text(bytes []byte) -> str:
     res := ''
     for 0..16 |i|:
         if i == 4 or i == 6 or i == 8 or i == 10:
             res += '-'
         res += bytes[i].fmt(.hex, {pad: '0', width: 2})
     return res
+
+-- The 16 bytes of the UUID `s` of 36 characters, or `none` for another form.
+-fn uuid_bytes(s str) -> ?[]byte:
+    if s.len() != 36:
+        return none
+    bytes := []byte(16, 0)
+    k := 0
+    i := 0
+    while i < 36:
+        if i == 8 or i == 13 or i == 18 or i == 23:
+            if s[i] != '-':
+                return none
+            i += 1
+            continue
+        hi := hex_digit(s[i]) ?else return none
+        lo := hex_digit(s[i + 1]) ?else return none
+        bytes[k] = hi * 16 + lo
+        k += 1
+        i += 2
+    return bytes
+
+-fn hex_digit(b byte) -> ?byte:
+    if b >= '0' and b <= '9':
+        return b - '0'
+    if b >= 'a' and b <= 'f':
+        return b - 'a' + 10
+    if b >= 'A' and b <= 'F':
+        return b - 'A' + 10
+    return none
 
 --| Returns `n` secure random bytes as `2 * n` lowercase hex digits: `token_hex(16)` is a 32-digit token.
 fn token_hex(n int) -> str:

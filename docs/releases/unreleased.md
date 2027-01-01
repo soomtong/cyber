@@ -119,6 +119,10 @@
 
 ## 표준 모듈
 
+- `random.uuid7()` · `random.uuid5(namespace, name)`와 이름공간 상수 `random.ns_dns` · `ns_url` · `ns_oid` · `ns_x500`
+  (RFC 9562, Python `uuid`, Bun `randomUUIDv7` · `randomUUIDv5`). `uuid7`은 밀리초 타임스탬프 뒤에 42비트 카운터를 두어
+  한 프로세스 안에서는 스레드가 달라도 늘 커진다(Python 3.14와 같은 꼴). `uuid5`는 namespace가 먼저이고(Bun과 반대),
+  잘못된 namespace는 panic이다.
 - `os.load_env_file(path)` · `os.parse_env(text)`: `.env` 파일을 읽는다(Node `process.loadEnvFile` · `util.parseEnv`,
   python-dotenv). 이미 있는 변수는 덮지 않고, `{override: true}`면 덮는다. `export ` 접두, `#` 주석, 작은따옴표 ·
   backtick(그대로) · 큰따옴표(`\n` 등 이스케이프, 여러 줄)를 읽는다. `${VAR}`는 치환하지 않는다. 그 밖의 꼴은

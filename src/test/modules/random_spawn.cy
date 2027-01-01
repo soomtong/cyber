@@ -19,4 +19,21 @@ t.assert(av != mine and bv != mine and av != bv)
 c := spawn draw(5)
 t.eq(mine, c.await())
 
+fn uuid7s(n int) -> []str:
+    var ids []str = {}
+    for 0..n:
+        ids += random.uuid7()
+    return ids
+
+-- Threads share the counter, so their UUIDs are all different and each thread's increase.
+a7 := spawn uuid7s(500)
+b7 := spawn uuid7s(500)
+var all Set[str] = {}
+for {a7.await(), b7.await()} |ids|:
+    for 1..ids.len() |i|:
+        t.assert(ids[i] > ids[i - 1])
+    for ids |u|:
+        all.add(u)
+t.eq(1000, all.size())
+
 --cytest: pass

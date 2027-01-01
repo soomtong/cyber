@@ -41,6 +41,8 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "t_seed_os_", zErrFunc(seedOs(true)) },
     .{ "seed_os_", zErrFunc(seedOs(false)) },
     .{ "secure_fill_", zErrFunc(secureFill) },
+    .{ "uuid7_fill_", zErrFunc(uuid7Fill) },
+    .{ "uuid5_fill_", zErrFunc(uuid5Fill) },
 };
 
 pub const State = [4]u64;
@@ -238,5 +240,88 @@ fn secureFill(t: *cy.Thread) anyerror!C.Ret {
         return C.RetOk;
     };
     ret.* = true;
+    return C.RetOk;
+}
+
+/// The clock and the counter of the last UUID of version 7 in this process, for `uuid7Fill`.
+var uuid7_lock: std.Io.Mutex = .init;
+var uuid7_last_ms: ?i64 = null;
+var uuid7_counter: u64 = 0;
+
+/// The largest counter of 42 bits.
+const uuid7_counter_max: u64 = (1 << 42) - 1;
+
+/// `fn uuid7_fill_(buf [&]byte) -> bool`: fills 16 bytes with a UUID of version 7 (RFC 9562 5.7), and `false` when the
+/// system has no secure source. The layout is that of Python 3.14's `uuid.uuid7()` (method 1 of RFC 9562 6.2):
+/// 48 bits of Unix milliseconds, the version, 12 bits of a 42-bit counter, the variant, its other 30 bits, and 32
+/// secure random bits. A new millisecond starts the counter at a random value below 2^41, which leaves room to count
+/// up. In the same millisecond, or when the clock went back, the counter goes up by one, and when it would pass 42
+/// bits, the time of the last UUID goes up by one millisecond instead. So the UUIDs of this process always increase,
+/// also across threads.
+fn uuid7Fill(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(bool);
+    const span = t.param(cy.heap.Span);
+    const buf = span.items(u8);
+    if (buf.len != 16) return t.ret_panic("Expected 16 bytes.");
+    const io = stdx.io();
+
+    var rand: [12]u8 = undefined;
+    io.randomSecure(&rand) catch {
+        ret.* = false;
+        return C.RetOk;
+    };
+    const seed_counter = std.mem.readInt(u64, rand[0..8], .big) & ((1 << 41) - 1);
+    // A clock before 1970 or after the year 10889 does not fit 48 bits. It is clamped before the comparison, so that
+    // the UUIDs still increase there.
+    const now_ms: i64 = std.math.clamp(@as(i64, @intCast(@divFloor(std.Io.Timestamp.now(io, .real).toNanoseconds(), std.time.ns_per_ms))), 0, (1 << 48) - 1);
+
+    var ms: i64 = undefined;
+    var counter: u64 = undefined;
+    {
+        uuid7_lock.lockUncancelable(io);
+        defer uuid7_lock.unlock(io);
+        const last = uuid7_last_ms orelse -1;
+        if (now_ms > last) {
+            ms = now_ms;
+            counter = seed_counter;
+        } else if (uuid7_counter < uuid7_counter_max) {
+            ms = last;
+            counter = uuid7_counter + 1;
+        } else {
+            // Past the last millisecond of 48 bits this would not fit; it takes 2^41 UUIDs in that millisecond.
+            ms = @min(last + 1, (1 << 48) - 1);
+            counter = seed_counter;
+        }
+        uuid7_last_ms = ms;
+        uuid7_counter = counter;
+    }
+
+    std.mem.writeInt(u48, buf[0..6], @intCast(ms), .big);
+    buf[6] = 0x70 | @as(u8, @intCast((counter >> 38) & 0x0f));
+    buf[7] = @intCast((counter >> 30) & 0xff);
+    buf[8] = 0x80 | @as(u8, @intCast((counter >> 24) & 0x3f));
+    buf[9] = @intCast((counter >> 16) & 0xff);
+    buf[10] = @intCast((counter >> 8) & 0xff);
+    buf[11] = @intCast(counter & 0xff);
+    @memcpy(buf[12..16], rand[8..12]);
+    ret.* = true;
+    return C.RetOk;
+}
+
+/// `fn uuid5_fill_(buf [&]byte, ns [&]byte, name str)`: fills 16 bytes with the UUID of version 5 (RFC 9562 5.5) of
+/// `name` in the namespace `ns` (16 bytes): the first 16 bytes of the SHA-1 of both, with the version and variant.
+fn uuid5Fill(t: *cy.Thread) anyerror!C.Ret {
+    const buf = t.param(cy.heap.Span).items(u8);
+    const ns = t.param(cy.heap.Span).items(u8);
+    const name = t.param(cy.heap.Str).slice();
+    if (buf.len != 16 or ns.len != 16) return t.ret_panic("Expected 16 bytes.");
+    var sha = std.crypto.hash.Sha1.init(.{});
+    sha.update(ns);
+    sha.update(name);
+    var digest: [std.crypto.hash.Sha1.digest_length]u8 = undefined;
+    sha.final(&digest);
+    @memcpy(buf, digest[0..16]);
+    buf[6] = (buf[6] & 0x0f) | 0x50;
+    buf[8] = (buf[8] & 0x3f) | 0x80;
     return C.RetOk;
 }

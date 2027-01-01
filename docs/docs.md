@@ -11992,6 +11992,13 @@ random.uuid4()                -- '1b4e28ba-2fa1-41d2-883f-0016d3cca427'
 ```
 They panic when the system has no secure source. `uuid4` is a UUID of version 4 (RFC 9562), like Python's `uuid.uuid4()` and JavaScript's `crypto.randomUUID()`.
 
+Two more versions of RFC 9562 have their uses:
+```cy
+order_id := random.uuid7()                       -- '019b7a2c-3f10-7c4e-9a61-5d0b2e8f4c17'
+host_id := random.uuid5(random.ns_dns, 'www.example.com') -- '2ed6657d-e927-568b-95e1-2665a8aea6a2'
+```
+A `uuid7` starts with the time in milliseconds, so the UUIDs sort by when they were made, and the index of a database key grows at its end. The UUIDs of one process increase in the order they are made, also across threads and when the clock goes back: in the same millisecond a 42-bit counter goes up, as in Python 3.14's `uuid.uuid7()`. The rest is from the secure source, but the time in it is not secret. `uuid5` is the same UUID for the same namespace and name, from their SHA-1, as Python's `uuid.uuid5`. The namespace comes first and is a UUID: `random.ns_dns`, `ns_url`, `ns_oid`, `ns_x500`, or one of your own. Another form panics: 'Expected a UUID of 36 characters, such as `random.ns_dns`, for the namespace.'
+
 `math.random()` was moved: write `random.float()`.
 
 ### Retrying and repeating.

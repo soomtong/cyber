@@ -159,3 +159,37 @@ API(모듈 함수 = 암묵 생성기, 같은 이름의 `Rng` 메서드):
   유한하지 않은 가중치, 0보다 큰 가중치가 없음, `float`를 넘는 합은 panic한다.
 - `sample(xs []T, k int) -> []T`: 서로 다른 자리의 원소 `k`개를 무작위 순서로 돌려준다. 리스트를 복사해 Fisher-Yates의 앞
   `k`단계를 돌리므로 O(n)이고 원본은 바뀌지 않는다. `k < 0`이거나 길이보다 크면 panic한다.
+
+## `uuid7` · `uuid5` (2027-01-01)
+
+계획 `docs/specs/2026-12-31-std-node-bun-plan.md` 3.9.
+
+### 비교
+
+| | v7 | v7의 같은 밀리초 | v5 | v5 인자 순서 |
+| --- | --- | --- | --- | --- |
+| Python 3.14 | `uuid.uuid7()` | 42비트 카운터(RFC 9562 6.2 방법 1), 넘치면 시각을 올림 | `uuid.uuid5(ns, name)` | namespace, name |
+| Bun | `Bun.randomUUIDv7(encoding?, timestamp?)` | 문서에 단조성 설명이 없다 | `Bun.randomUUIDv5(name, ns)` | name, namespace |
+| Rust `uuid` | `Uuid::now_v7()` | 카운터(크레이트 안의 문맥) | `Uuid::new_v5(&ns, name)` | namespace, name |
+| Node | 없음(`crypto.randomUUID`는 v4) | | 없음 | |
+| Zig · Nim | std에 없음 | | | |
+
+### 정한 것
+
+1. `random`에 둔다. 모듈 함수만 두고 `Rng` 메서드는 두지 않는다(`uuid4`처럼 보안 소스를 쓰고, `uuid5`는 난수가 아니다).
+2. `uuid7`의 꼴은 Python 3.14와 같다: 48비트 Unix 밀리초, 버전, 42비트 카운터(12비트 + 변형 + 30비트), 보안 난수
+   32비트. 새 밀리초는 카운터를 2^41 아래의 난수로 시작해 올라갈 자리를 남긴다. 같은 밀리초이거나 시계가 뒤로 가면
+   카운터를 1 올리고, 42비트를 넘으면 마지막 시각을 1 ms 올린다. 상태는 `random.zig`의 전역 변수이고 `std.Io.Mutex`가
+   지킨다. 그래서 한 프로세스의 UUID는 스레드를 넘어서도 늘 커진다. 문자열 비교 순서도 같다(소문자 16진수, 고정 길이).
+3. 타임스탬프를 넘겨받는 꼴(Bun의 `timestamp`)은 두지 않았다. 단조성이 깨진다.
+4. `uuid5(namespace str, name str)`: 인자 순서는 RFC · Python · Rust를 따른다. SHA-1은 `random.zig`에서 Zig
+   `std.crypto`로 계산한다(`random`이 `hash`를 쓰지 않게). namespace는 36자 UUID이고 16진수 대소문자를 다 받는다. 다른
+   꼴은 panic이다. namespace는 대개 상수라 오류 처리보다 바로 알리는 편이 낫다.
+5. `uuid3`(MD5)는 두지 않았다. RFC 9562가 v5를 권한다.
+6. 바인딩 선언은 파일 앞이 아니라 uuid 함수 옆에 둔다. 앞에 두면 panic 시험의 trace 줄(`random:111` 등)이 밀린다.
+
+### 확인
+
+- `modules/random.cy`: RFC 9562 A.4의 `uuid5(ns_dns, 'www.example.com')`, Python의 값 둘, 대문자 namespace, 버전 ·
+  변형 · 꼴, `uuid7`의 시각이 전후 `time.now()` 사이, 2000개 연속 증가, 두 스레드의 1000개가 모두 다르고 각자 증가.
+- `modules/random_uuid5_namespace_panic.cy`: 잘못된 namespace의 panic.

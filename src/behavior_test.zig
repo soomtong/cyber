@@ -1692,6 +1692,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/random.cy");
     run.case("modules/random_empty_range_panic.cy");
     run.case("modules/random_sample_panic.cy");
+    run.case("modules/random_uuid5_namespace_panic.cy");
     run.case("modules/random_weighted_panic.cy");
     run.case("modules/retry.cy");
     run.case("modules/retry_jitter_panic.cy");

@@ -132,8 +132,8 @@
   `recv`(자동 pong, 조각 재조립, 크기 상한 `max_message`), `ping`, `close(code, reason)`, `set_timeout`, 핸드셰이크 실패
   이유 `Diag`.
 - 새 모듈 `dns`: `mx` · `txt` · `srv` · `cname` · `ns` · `a` · `aaaa` · `reverse`와 모든 레코드를 `dig` 꼴로 주는
-  `query`. 서버는 `/etc/resolv.conf`(Windows는 네트워크 설정)나 `Options.servers`에서 얻고, UDP 응답이 잘리면 TCP로 다시
-  묻는다. 없는 이름은 `error.HostNotFound`, 레코드가 없으면 빈 리스트.
+  `query`. 서버는 `/etc/resolv.conf`(Windows는 동작 중인 어댑터의 IPv4 · IPv6 서버, 메트릭 순)나 `Options.servers`에서
+  얻고, UDP 응답이 잘리면 TCP로 다시 묻는다. 없는 이름은 `error.HostNotFound`, 레코드가 없으면 빈 리스트.
 - 새 모듈 `crypto`: `seal` · `open`(XChaCha20-Poly1305, 무작위 nonce, 바뀐 값은 `error.Auth`), nonce를 직접 주는
   `encrypt` · `decrypt`(ChaCha20-Poly1305 · AES-256-GCM도), Ed25519 · ECDSA P-256 서명(`generate`, `key_pair`, `sign`,
   `verify`), `password_hash` · `password_verify`(기본 argon2id PHC 문자열, bcrypt · scrypt, 다른 시스템의 `$2a$` · `$2y$`

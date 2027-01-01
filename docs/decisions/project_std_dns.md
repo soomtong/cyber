@@ -29,7 +29,13 @@
    SERVFAIL · REFUSED · 읽을 수 없는 답 · 시간 초과는 다음 서버로 넘기고, `attempts` 바퀴 돈 뒤 마지막 오류를 준다.
 5. 오류는 `type Error = os.Error || DnsError`(`coap` · `redis`의 꼴). `DnsError`는 `InvalidName` · `ServerFailure` ·
    `Refused`(모르는 RCODE 포함) · `BadResponse`.
-6. 서버는 `/etc/resolv.conf`의 `nameserver` 줄, Windows는 `GetNetworkParams`(IPv4만). 없으면 127.0.0.1 · ::1(Go).
+6. 서버는 `/etc/resolv.conf`의 `nameserver` 줄, Windows는 `GetAdaptersAddresses`(IPv4 · IPv6). 동작 중
+   (`IfOperStatusUp`)인 어댑터를 메트릭(켜진 패밀리 IPv4 · IPv6 중 낮은 값, `IP_ADAPTER_IPV4_ENABLED` ·
+   `IPV6_ENABLED`로 가린다. WireGuard는 터널로 기본 경로를 보내는 패밀리에 0을 준다) 순으로, 같은 메트릭이면 게이트웨이가 있는
+   어댑터를 먼저 읽는다. Go는 게이트웨이가 있는 어댑터만 읽는데, 그러면 게이트웨이 없이 경로만 두는 VPN
+   (WireGuard, 서버를 어댑터에 두는 Tailscale)의 서버가 빠져 `GetNetworkParams` 때보다 나빠진다. 두 패밀리가 다 꺼진 어댑터, Loopback과, IPv6 서버를 정하지 않으면
+   Windows가 넣는 `fec0::/10`(RFC 3879로 폐기된 site-local)은 뺀다. 같은 주소는 한 번만 두고, link-local 서버에는
+   scope id(0이면 어댑터의 `Ipv6IfIndex`)를 zone으로 붙인다(`fe80::1%12`, Windows의 `net`은 번호를 읽는다). 없으면 127.0.0.1 · ::1(Go).
    `search` · `ndots` · `options`는 읽지 않는다: 이름은 늘 절대 이름이다. `Options.servers`는 주소만 받는다(이름을 풀려면
    DNS가 필요해서).
 7. 보안:
@@ -57,6 +63,13 @@
 ## 남긴 것
 
 - IDNA 변환, `search` 도메인, DNSSEC, DoH · DoT, 캐시.
-- Windows의 IPv6 DNS 서버(`GetAdaptersAddresses`). 2027-01-01 Windows 11 PC에서 확인했다: `GetNetworkParams`가
-  IPv4 서버(192.168.219.1)를 주고 `mx` · `txt` · `reverse` · `srv` · `cname` · `ns` · `aaaa` · TCP · IPv6 서버
-  지정 · `error.HostNotFound`가 맞게 나온다. 그 PC에 있던 IPv6 서버 둘(이더넷)은 목록에 오지 않는다.
+
+## Windows에서 확인
+
+2027-01-01 Windows 11 PC. 처음의 `GetNetworkParams`는 IPv4 서버(192.168.219.1)만 주고 그 PC의 IPv6 서버 둘은 빠졌다.
+`GetAdaptersAddresses`로 바꾼 뒤 `servers()`가 `Get-DnsClientServerAddress`와 같은 `2001:270::3:1`, `2001:270::4:1`,
+`192.168.219.1`을 준다(같은 주소 두 번과 Loopback의 `fec0:0:0:ffff::1`-`3`은 빠진다). 구조체 오프셋은 `zig cc`로
+`<iphlpapi.h>`의 `offsetof`와 맞췄다(`FirstGatewayAddress` 208, `Ipv6Metric` 220, 읽는 앞부분 224바이트). VPN이 없는
+PC라 메트릭 순서는 합성한 어댑터 목록으로만 확인했다. `mx` · `txt` · `reverse` ·
+`srv` · `cname` · `ns` · `aaaa` · TCP · IPv6 서버 지정 · `error.HostNotFound`, 그리고 `fe80::1%9` 서버 지정(시간 초과)이
+맞게 나온다.

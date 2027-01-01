@@ -1,4 +1,3 @@
-use c
 use meta
 use net
 use os
@@ -260,9 +259,9 @@ fn query(name str, code int, opts Options) -> Error![]Record:
         panic('Expected the number of a record type, 1 to 65535 and not 41 (OPT), found %{code}.')
     return ask(name, code, opts)
 
---| The DNS servers of the system: the addresses of the `nameserver` lines of `/etc/resolv.conf`, or the servers of
---| the network settings on Windows (IPv4 only). When there are none, `127.0.0.1` and `::1`, as Go does. On macOS the
---| file holds the default servers, and a VPN may send some domains to others (`scutil --dns`).
+--| The DNS servers of the system: the addresses of the `nameserver` lines of `/etc/resolv.conf`, or on Windows the
+--| IPv4 and IPv6 servers of the adapters that are up, by their metric. When there are none, `127.0.0.1` and `::1`,
+--| as Go does. On macOS the file holds the default servers, and a VPN may send some domains to others (`scutil --dns`).
 fn servers() -> []str:
     var res []str = {}
     #if meta.system() == .windows:
@@ -289,25 +288,93 @@ fn resolv_servers(text str) -> []str:
             res << host
     return res
 
+-- The servers of one adapter, and its place among the others.
+#[cond=meta.system() == .windows]
+-type AdapterServers:
+    metric  int
+    gateway bool
+    hosts   []str
+
 #[cond=meta.system() == .windows]
 -fn windows_servers() -> []str:
+    -- The IPv4 and IPv6 servers of the adapters that are up, by the metric of the adapter, as Windows orders them. An
+    -- adapter with a gateway comes first at the same metric. Go takes only adapters with a gateway, which leaves out
+    -- the servers of a VPN such as WireGuard. 15000 bytes is the size that Microsoft suggests, and
+    -- ERROR_BUFFER_OVERFLOW (111) gives the size, which can grow between calls. Any other failure gives no servers,
+    -- and `servers` then gives those of Go.
     var res []str = {}
-    var size r32 = 0
-    -- ERROR_BUFFER_OVERFLOW gives the size.
-    if iph.GetNetworkParams(none, &size) != 111 or size == 0:
+    var size r32 = 15000
+    flags := r32(iph.GAA_FLAG_SKIP_UNICAST || iph.GAA_FLAG_SKIP_ANYCAST || iph.GAA_FLAG_SKIP_MULTICAST ||
+        iph.GAA_FLAG_SKIP_FRIENDLY_NAME || iph.GAA_FLAG_INCLUDE_GATEWAYS)
+    var buf []byte = {}
+    var code r32 = 111
+    for 0..3:
+        buf = []byte(int(size), 0)
+        list := as[Ptr[iph.IP_ADAPTER_ADDRESSES]] *buf[0]
+        code = iph.GetAdaptersAddresses(r32(iph.AF_UNSPEC), flags, none, list, &size)
+        if code != 111:
+            break
+    if code != 0:
         return res
-    buf := []byte(int(size), 0)
-    info := as[Ptr[iph.FIXED_INFO]] *buf[0]
-    if iph.GetNetworkParams(info, &size) != 0:
-        return res
-    var cur Ptr[iph.IP_ADDR_STRING] = *info.*.dns_server_list
-    while cur != none:
-        entry := cur.*
-        ip := c.from_strz(*entry.ip[0])
-        if ip.len() > 0:
-            res << ip
-        cur = entry.next
+    var adapters []AdapterServers = {}
+    var aa Ptr[iph.IP_ADAPTER_ADDRESSES] = as[Ptr[iph.IP_ADAPTER_ADDRESSES]] *buf[0]
+    while aa != none:
+        a := aa.*
+        aa = a.next
+        if a.oper_status != iph.IF_OPER_STATUS_UP or a.if_type == iph.IF_TYPE_SOFTWARE_LOOPBACK:
+            continue
+        var hosts []str = {}
+        var cur Ptr[iph.IP_ADAPTER_DNS_SERVER_ADDRESS] = a.first_dns_server_address
+        while cur != none:
+            entry := cur.*
+            cur = entry.next
+            host := sockaddr_host(entry.address.sockaddr, int(entry.address.length), int(a.ipv6_if_index)) ?else:
+                continue
+            hosts << host
+        if hosts.len() == 0:
+            continue
+        -- The lower metric of the families that are on. 0 is a metric too: WireGuard gives it to a family whose
+        -- default route goes through the tunnel.
+        v4 := if ((a.flags && iph.IP_ADAPTER_IPV4_ENABLED) != 0) int(a.ipv4_metric) else -1
+        v6 := if ((a.flags && iph.IP_ADAPTER_IPV6_ENABLED) != 0) int(a.ipv6_metric) else -1
+        if v4 < 0 and v6 < 0:
+            continue
+        metric := if (v4 < 0) v6 else if (v6 < 0 or v4 < v6) v4 else v6
+        adapters << AdapterServers{metric: metric, gateway: a.first_gateway_address != none, hosts: hosts}
+    adapters.sort_by_key(|x| x.metric * 2 + (if (x.gateway) 0 else 1))
+    for adapters |&x|:
+        for x.hosts |host|:
+            if !res.contains(host):
+                res << host
     return res
+
+-- The address of a `sockaddr_in` or `sockaddr_in6` as text, with the zone of a link-local IPv6 address as a number,
+-- which `net` reads on Windows: its scope id, or `if_index` when that is 0. `none` for another family and for
+-- `fec0::/10`: site-local addresses, deprecated by RFC 3879, that Windows lists when no IPv6 server is set.
+#[cond=meta.system() == .windows]
+-fn sockaddr_host(sa Ptr[byte], len int, if_index int) -> ?str:
+    if sa == none or len < 8:
+        return none
+    family := int(sa[0]) + int(sa[1]) * 256
+    if family == 2:
+        return '%{int(sa[4])}.%{int(sa[5])}.%{int(sa[6])}.%{int(sa[7])}'
+    if family != 23 or len < 28:
+        return none
+    if sa[8] == 0xfe and (sa[9] && 0xc0) == 0xc0:
+        return none
+    var text str = ''
+    for 0..8 |i|:
+        if i > 0:
+            text += ':'
+        text += (int(sa[8 + 2 * i]) * 256 + int(sa[9 + 2 * i])).fmt(.hex)
+    ip := net.parse_ip(text) !else return none
+    if sa[8] == 0xfe and (sa[9] && 0xc0) == 0x80:
+        var zone int = int(sa[24]) + (int(sa[25]) << 8) + (int(sa[26]) << 16) + (int(sa[27]) << 24)
+        if zone == 0:
+            zone = if_index
+        if zone != 0:
+            return ip.text() + '%' + zone.fmt()
+    return ip.text()
 
 -- Each record of the answer, with its raw data for `txt`.
 -type Raw:

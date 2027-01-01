@@ -56,7 +56,10 @@ writes it (`\001`, `\.`). `txt` gives the bytes of a record as they are, which m
 `Options.servers` takes addresses, not names: `'dns.example'` is `error.InvalidArgument`. A port other than 53 goes
 after the address (`'127.0.0.1:5353'`, `'[::1]:5353'`).
 
-The servers of Windows come from its network settings and are IPv4 addresses only. With no servers, `127.0.0.1` and
+The servers of Windows are the IPv4 and IPv6 servers of the adapters that are up, by the metric of the adapter as
+Windows orders them, each once. A VPN adapter without a gateway, as WireGuard makes, counts too; Go leaves it out.
+The `fec0::` addresses that Windows lists when no IPv6 server is set are left out, and a link-local server has the
+number of its interface as its zone (`fe80::1%12`). With no servers, `127.0.0.1` and
 `::1` are asked, as Go does.
 
 A server that fails or does not answer passes the query to the next one. `timeout` is for each server each time, and

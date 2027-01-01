@@ -14,7 +14,7 @@ fn main():
     print(s[0].name)
 
 --cytest: error
---CompileError: `pick(xs)` can borrow into a list inside an element of a list that `pick` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.
+--CompileError: `pick(xs)` can borrow into a list inside an element of a list or a vector that `pick` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.
 --
 --@MainPath():12:10:
 --    s := pick(xs)

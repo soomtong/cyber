@@ -12,7 +12,7 @@ fn main():
     print(v.ns[0])
 
 --cytest: error
---CompileError: `dig(&r)` can borrow into a list inside an element of a list that `dig` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.
+--CompileError: `dig(&r)` can borrow into a list inside an element of a list or a vector that `dig` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.
 --
 --@MainPath():11:10:
 --    v := dig(&r)

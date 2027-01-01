@@ -6682,7 +6682,7 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
             .func => |f| f.name(),
             .trait => |tr| tr.trait.members()[tr.idx].func.name(),
         };
-        return c.reportErrorFmt("`{}` can borrow into a list inside an element of a list that `{}` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.", &.{ v(c.nodeString(k.node)), v(name) }, k.node);
+        return c.reportErrorFmt("`{}` can borrow into a list inside an element of a list or a vector that `{}` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.", &.{ v(c.nodeString(k.node)), v(name) }, k.node);
     }
 }
 
@@ -6827,7 +6827,7 @@ fn callInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, call: *ir.Expr, 
 /// whose elements are borrowed (`a[0]` of `a[0].span()`).
 fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool) !bool {
     if (elems and (isManagedSlice(c, place.type) or isMarkedSpan(c, place.type)) and elemType(place).isManaged() and
-        (try sliceOfPlace(c, place)) != null) return true;
+        ((try sliceOfPlace(c, place)) != null or try inVector(c, place))) return true;
     var cur = place;
     var n: usize = 0;
     while (try sliceOfPlace(c, cur)) |slice| {
@@ -6835,7 +6835,36 @@ fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool) !bool {
         n += 1;
         cur = slice;
         if (!elemType(slice).isManaged()) continue;
-        if ((try sliceOfPlace(c, slice)) != null) return true;
+        if ((try sliceOfPlace(c, slice)) != null or try inVector(c, slice)) return true;
+    }
+    return false;
+}
+
+/// Whether the list `list` is in an element of a vector before any list (`vs[0]` of `e.vs[0]`). A call does not mark
+/// such a list: it collects only the lists in the fields of its `scope` argument (`collectHeldSlices`, N-326).
+fn inVector(c: *cy.Chunk, list: *ir.Expr) !bool {
+    var cur = list;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) {
+                    cur = inner;
+                    continue;
+                }
+                const container = (try sliceOfElem(c, inner.cast(.call))) orelse return false;
+                switch (container.type.kind()) {
+                    .vector, .partial_vector => return true,
+                    else => return false,
+                }
+            },
+            else => return false,
+        }
     }
     return false;
 }
@@ -6855,9 +6884,9 @@ fn typeInner(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, in_elem: bool, depth
     switch (t.kind()) {
         .int, .float, .raw, .enum_t, .void, .never, .func_ptr, .func, .func_sym, .pointer => return false,
         .option => return typeInner(c, t.cast(.option).child_t, target_t, in_elem, depth + 1),
-        // The elements are in the memory of the vector.
-        .vector => return typeInner(c, t.cast(.vector).elem_t, target_t, in_elem, depth + 1),
-        .partial_vector => return typeInner(c, t.cast(.partial_vector).elem_t, target_t, in_elem, depth + 1),
+        // A call does not mark a list in a vector either (N-326).
+        .vector => return typeInner(c, t.cast(.vector).elem_t, target_t, true, depth + 1),
+        .partial_vector => return typeInner(c, t.cast(.partial_vector).elem_t, target_t, true, depth + 1),
         .struct_t => {
             if (t.fields()) |fields| {
                 for (fields) |f| {

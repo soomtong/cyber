@@ -29,7 +29,7 @@ rows [][]It}`)나 재귀 타입을 구별하지 못한다.
 - 호출 쪽: 지역 변수(`holdSliceBuffers`)나 루프(`markLiteralBorrows`)가 `scope` 호출의 결과를 잡으면 기록한다
   (`Compiler.scope_keeps`). `return`은 요약으로 전하므로 기록하지 않는다. `semaReachedFuncs` 뒤
   `checkScopeKeeps`가 고정점을 계산하고, 참인 함수의 결과를 잡은 곳을 오류로 한다: '`{}` can borrow into a list inside
-  an element of a list that `{}` is lent, which the call does not mark, so the borrow cannot be checked while a local or
+  an element of a list or a vector that `{}` is lent, which the call does not mark, so the borrow cannot be checked while a local or
   a loop keeps it. Keep that inner list in a local first.'
 
 ## 검토한 다른 방안
@@ -38,6 +38,11 @@ rows [][]It}`)나 재귀 타입을 구별하지 못한다.
   `es []E`의 `E`가 `[]str`을 가질 때)까지 막아 기존 시험(`alias_scope_*`)이 깨진다.
 - 실행 시간에 결과가 가리키는 버퍼를 표시: 원소를 가리키는 포인터에서 버퍼 머리를 찾을 수 없다.
 - 함수 쪽에서 금지: 잡지 않고 쓰는 호출(`print(h.fst().ns[0])`)까지 막는다.
+
+## 벡터 (N-326, 2027-01-01)
+
+호출 쪽 `collectHeldSlices`는 벡터 필드(`vs [2][]It`) 안의 리스트를 모으지 않는다. 그래서 벡터 원소 안의 리스트도
+안쪽 리스트와 같이 센다(`inVector`, `typeInner`에서 벡터 원소는 리스트 원소처럼 본다).
 
 ## 남은 것
 

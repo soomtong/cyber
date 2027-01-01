@@ -21,7 +21,7 @@ fn main():
     print(v.*)
 
 --cytest: error
---CompileError: `p` keeps a borrow into the elements of a list that `h` reaches, which the same statement changes, so the list cannot be checked after it. Change `h` in another statement.
+--CompileError: `v` keeps a borrow into the elements of a list that `h` reaches, which the same statement changes, so the list cannot be checked after it. Change `h` in another statement.
 --
 --@MainPath():19:23:
 --    v, h.p = &first(h.p).ns[0], &c

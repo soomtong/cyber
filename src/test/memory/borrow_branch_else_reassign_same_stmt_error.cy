@@ -16,7 +16,7 @@ fn main():
     print(v.*)
 
 --cytest: error
---CompileError: `first(o ?else &a)` keeps a borrow into the elements of a list that `o` reaches, which the same statement changes, so the list cannot be checked after it. Change `o` in another statement.
+--CompileError: `v` keeps a borrow into the elements of a list that `o` reaches, which the same statement changes, so the list cannot be checked after it. Change `o` in another statement.
 --
 --@MainPath():15:13:
 --    v, o = &first(o ?else &a).ns[0], none

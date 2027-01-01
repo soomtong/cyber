@@ -2258,8 +2258,8 @@ When there is no mark, the check of a write is one branch.
 
 A statement that keeps a borrow and changes its index local (`t, i = &rows[i][0], 1`) is a compile error. Change the
 index in another statement. So is one that changes the local that the list is reached from (`v, p = &first(p).ns[0],
-&c`, also `v, o = &first(o ?else &a).ns[0], none` and `v, h.p = &first(h.p).ns[0], &c`): '`p` keeps a borrow into the elements of a list that `p`
-reaches, which the same statement changes, so the list cannot be checked after it.'
+&c`, also `v, o = &first(o ?else &a).ns[0], none` and `v, h.p = &first(h.p).ns[0], &c`): '`v` keeps a borrow into the
+elements of a list that `p` reaches, which the same statement changes, so the list cannot be checked after it.'
 
 A call that gets a borrow into the elements of a slice together with a `&&` borrow (`show(&ys[1][0], &&xs[1])` of
 `ys := xs`) is checked before it runs. It panics when the function could free through the `&&` borrow what the other
@@ -6803,7 +6803,9 @@ These rules apply to borrows that a local or a statement keeps:
 
     The same goes for an option or a struct of the outer block that takes the borrow (`out = r` of `var out ?&str`,
     `w = W{p: r}`, `out = if (c) r else r`). A loop that walks a list of `^Node` keeps the cursor as a reference:
-    `var cur ^Node = n`, then `cur = cur.next.?`, not `cur = &cur.next.?.*`.
+    `var cur ^Node = n`, then `cur = cur.next.?`, not `cur = &cur.next.?.*`. A borrow cursor that walks into the
+    elements of a list it reaches (`cur = &cur.kids[0]`, also in one statement) is the compile error '`cur` is set to a
+    borrow into the elements of a list that it reaches itself, ...': keep the cursor as a reference or an index.
   - The record of a `for` loop ends with the loop. When the loop is over a place behind a reference, a local declared
     before the loop cannot keep the capture or a part of the capture:
     ```cy

@@ -23,7 +23,7 @@ fn main():
     print(v.*)
 
 --cytest: error
---CompileError: `p` keeps a borrow into the elements of a list that `ho` reaches, which the same statement changes, so the list cannot be checked after it. Change `ho` in another statement.
+--CompileError: `v` keeps a borrow into the elements of a list that `ho` reaches, which the same statement changes, so the list cannot be checked after it. Change `ho` in another statement.
 --
 --@MainPath():21:33:
 --    v, ho.o.?.p = &first(ho.o.?.p).ns[0], &c

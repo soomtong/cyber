@@ -638,6 +638,14 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (script_) try addLiteralSlices(c, arg, node, i, &slice_args);
             continue;
         }
+        // A receiver in a branch expression (`(if (k == 1) V{r: &xs[0].ns[0]} else V{r: &d}).show()`, also a part of it,
+        // `(if ...).a.show()`): the borrows that the branches hold, as for a branch value given as an argument.
+        if (script_ and !from_ptr) {
+            if (placeLocalRoot(arg.cast(.address_of).expr)) |root| {
+                // The receiver is a copy of the hidden local of the branch expression.
+                if (branchLocalOf(c, root) != null) try branch_args.append(c.alloc, .{ .arg = arg, .node = node, .idx = i });
+            }
+        }
         if (script == null) script = callMayRunScript(c, callee, args, skip);
         // An argument after this one can replace the reference that holds the place and free its target (`R.s + f()` of
         // `R ^N`, `h.r.xs[0] = f(h)`, N-79). The arguments are then evaluated first, and the place is read after them.
@@ -6931,10 +6939,9 @@ fn caseFactor(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node) !?*
 
 /// Whether the local that the path `expr` starts from is in `c.ir.local_writes[writes..]`: the statement assigned it.
 /// Only an assignment counts, not an exclusive borrow (`firstm(&&xs)`), and a field that the path does not go through
-/// (`h.n` for `h.items`) does not count either. An assignment of the whole local `target` when it is a borrow is the
-/// borrow that the statement keeps (`cur = &cur.kids[0]`), marked where it is taken. A value that holds borrows
-/// (`v = V{p: &c, r: &first(v.p).ns[0]}`) counts.
-fn rootWritten(c: *cy.Chunk, expr: *ir.Expr, writes: usize, target: ?u8) bool {
+/// (`h.n` for `h.items`) does not count either. The local that keeps the borrow counts too (`cur = &cur.kids[0]`): the
+/// mark reads the path after the statement, through the new value.
+fn rootWritten(c: *cy.Chunk, expr: *ir.Expr, writes: usize) bool {
     const root = placeLocalRoot(expr) orelse return false;
     if (root.code != .local) return false;
     const id = root.cast(.local).id;
@@ -6943,23 +6950,37 @@ fn rootWritten(c: *cy.Chunk, expr: *ir.Expr, writes: usize, target: ?u8) bool {
     if (c.varStack.items[local].inner.local.hidden) return false;
     const items = c.ir.local_writes.items;
     const infos = c.ir.local_write_infos.items;
-    const borrow_target = switch (c.varStack.items[local].decl_t.kind()) {
-        .borrow, .ex_borrow, .pointer => true,
-        else => false,
-    };
     var i = @min(writes, items.len);
     while (i < items.len) : (i += 1) {
         if (items[i] != id) continue;
         const info: ir.LocalWrite = if (i < infos.len) infos[i] else .{ .kind = .whole };
         switch (info.kind) {
             .ex_borrow => continue,
-            .whole => if (target != null and id == target.? and borrow_target) continue,
-            .part => {},
+            .whole, .part => {},
         }
         const place = info.place orelse return true;
         if (writeCovers(place, expr)) return true;
     }
     return false;
+}
+
+/// The name of the local that keeps the borrow of `p`, or the text of the place when the local is hidden.
+fn keeperName(c: *cy.Chunk, p: AliasPending, node: *ast.Node) []const u8 {
+    const local = c.varStack.items[p.target];
+    if (local.type == .local and !local.inner.local.hidden) return local.name();
+    return placeText(c, node);
+}
+
+/// Whether the live local with the IR id `id` is a borrow or a pointer, or an option of one (`cur` of
+/// `cur = &cur.kids[0]`).
+fn isCursorLocal(c: *cy.Chunk, id: u8) bool {
+    const local = liveLocalOfIr(c, id) orelse return false;
+    var t = c.varStack.items[local].decl_t;
+    if (t.kind() == .option) t = t.cast(.option).child_t;
+    return switch (t.kind()) {
+        .borrow, .ex_borrow, .pointer => true,
+        else => false,
+    };
 }
 
 /// A step of a path from its root (`pathSteps`).
@@ -7981,8 +8002,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 }
                 // A local that the statement assigns after the branch expression (`v, o = &first(o ?else &a).ns[0], none`)
                 // holds another list when the path is read again.
-                // The list of a branch is read out of the branch again, whatever the local keeps (no exemption).
-                if (!slicePath(c, list, writes) or rootWritten(c, list, writes, null)) {
+                if (!slicePath(c, list, writes) or rootWritten(c, list, writes)) {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again after the statement (a computed index or a call), so the borrow cannot be checked while a local keeps it. Compute the index or the list in a statement before this one.", &.{v(c.nodeString(list.node))}, list.node);
                 }
                 try places.append(c.alloc, .{ .place = list, .ex = pl.ex, .node = pl.node, .slice = true, .elems = true, .cond = blist.cond });
@@ -8047,8 +8067,11 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             }
             // The local that the path starts from holds another value after the statement (`v, p = &first(p).ns[0], &c`),
             // so the mark would read another list (`rootWritten`).
-            if (rootWritten(c, slice, writes, p.target_ir)) {
-                return c.reportErrorFmt("`{}` keeps a borrow into the elements of a list that `{}` reaches, which the same statement changes, so the list cannot be checked after it. Change `{}` in another statement.", &.{v(placeText(c, place.node)), v(rootName(c, slice)), v(rootName(c, slice))}, place.node);
+            if (rootWritten(c, slice, writes)) {
+                if (rootIsLocal(slice, p.target_ir) and isCursorLocal(c, p.target_ir)) {
+                    return c.reportErrorFmt("`{}` is set to a borrow into the elements of a list that it reaches itself, so the list cannot be checked after the statement. Keep the cursor as a reference (`^T`) or an index.", &.{v(rootName(c, slice))}, place.node);
+                }
+                return c.reportErrorFmt("`{}` keeps a borrow into the elements of a list that `{}` reaches, which the same statement changes, so the list cannot be checked after it. Change `{}` in another statement.", &.{v(keeperName(c, p, place.node)), v(rootName(c, slice)), v(rootName(c, slice))}, place.node);
             }
             // The mark reads the path of a branch again whichever branch ran (N-220). A map entry with a `str` key is
             // often looked up in the branch that checked it (`if (m.contains(key)) &m[key][0] else ...`), so such a

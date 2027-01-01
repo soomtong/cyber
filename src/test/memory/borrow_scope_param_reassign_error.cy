@@ -1,5 +1,5 @@
--- A `scope` function that assigns its parameter (`t = &t.kids[0]`) returns a borrow that is no longer a place of the
--- argument itself, so it is judged by the type of the parameter, and a local cannot keep the result (N-325).
+-- A `scope` function that assigns its parameter a borrow into the elements of a list that the parameter reaches
+-- (`t = &t.kids[0]`) is an error: the mark would read the list through the new value (N-325, N-364).
 type Tr:
     ns []int
     kids []Tr
@@ -12,9 +12,9 @@ fn main():
     print(v.ns[0])
 
 --cytest: error
---CompileError: `dig(&r)` can borrow into a list inside an element of a list or a vector that `dig` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.
+--CompileError: `t` is set to a borrow into the elements of a list that it reaches itself, so the list cannot be checked after the statement. Keep the cursor as a reference (`^T`) or an index.
 --
---@MainPath():11:10:
---    v := dig(&r)
---         ^~~~~~~
+--@MainPath():7:9:
+--    t = &t.kids[0]
+--        ^~~~~~~~~~
 --

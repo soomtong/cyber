@@ -1188,6 +1188,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_inner_list_error.cy");
     run.case("memory/borrow_scope_inner_list_panic.cy");
     run.case("memory/borrow_scope_param_reassign_error.cy");
+    run.case("memory/borrow_cursor_reassign_option_error.cy");
+    run.case("memory/borrow_cursor_reassign_loop_error.cy");
     run.case("memory/borrow_scope_vector_list_error.cy");
     run.case("memory/loop_span_computed_list_panic.cy");
     run.case("memory/loop_trait_span_inner_panic.cy");
@@ -1284,6 +1286,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_branch_else_recursive_scope_arg_error.cy");
     run.case("memory/borrow_branch_else_inner_same_elem_error.cy");
     run.case("memory/borrow_literal_recv_elem_panic.cy");
+    run.case("memory/borrow_literal_branch_recv_elem_panic.cy");
     run.case("memory/borrow_literal_field_read_elem_panic.cy");
     run.case("memory/borrow_literal_arg_elem_panic.cy");
     run.case("memory/borrow_branch_else_field_scope_arg_error.cy");

@@ -1660,12 +1660,15 @@ fn markScopeResultLists(c: *cy.Chunk, val_: *ir.Expr, marked: ?*ir.Expr, ex_t: ?
     // place under it (`h(&t.fit().ns[0])`, N-346): the call. Its result is not the value itself then. An option or a
     // literal that holds the result (`ho(t.fit())` for `r ?&It`, `hv(V{r: t.fit()})`) holds what it borrows.
     var is_result = true;
-    var n: usize = 0;
-    while (true) : (n += 1) {
-        if (n > 16) return;
+    while (true) {
         switch (val.code) {
             .lift => {
                 val = val.cast(.lift).child;
+                continue;
+            },
+            // A trait object of the result (`VD{d: t.e0c()}` for `d &Dyn[Show]`).
+            .trait => {
+                val = val.cast(.trait).ref;
                 continue;
             },
             .init_case => {
@@ -1689,12 +1692,10 @@ fn markScopeResultLists(c: *cy.Chunk, val_: *ir.Expr, marked: ?*ir.Expr, ex_t: ?
     const span = is_result and (val.type.isInstanceOf(c.sema.span_tmpl) or val.type.isInstanceOf(c.sema.const_span_tmpl));
     if (!val.type.info.borrow_only and !isBorrowType(val.type)) return;
     // The marks cover the lists that the call is lent, not a list inside their elements, which is judged once every
-    // body is checked (`checkScopeKeeps`, as for a local that keeps the value). An exclusive element is checked once
-    // where it is lent and not marked, as without the call (`checkSliceElemWrite`).
-    if (ex_t == null) {
-        const chain = try appendChain(c, val);
-        try c.compiler.scope_keeps.append(c.alloc, .{ .chunk = c, .node = val.node, .chain = chain, .exact_span = span, .arg = true });
-    }
+    // body is checked (`checkScopeKeeps`, as for a local that keeps the value). An exclusive result too: its target is
+    // then in a list that the call is lent, or is one (`markCallLists`).
+    const chain = try appendChain(c, val);
+    try c.compiler.scope_keeps.append(c.alloc, .{ .chunk = c, .node = val.node, .chain = chain, .exact_span = span, .arg = true });
     try markCallLists(c, val, span, marked, ex_t, node, key);
 }
 
@@ -1719,8 +1720,9 @@ fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, ex_
             // The hidden locals of the statement (`_ref` of `h(1, gp.fm())`, N-347) live while the call runs.
             if (!slicePath(c, slice, null)) continue;
             if (marked) |m| if (samePath(slice, m)) continue;
-            // A list that can hold the target (a recursive `[]N` for `&&N`) may be one around it, so it is marked.
-            if (ex_t) |t| if ((slice.type.id() == t.id() or mayHold(c, t, slice.type, 0)) and !typeContains(c, elemType(slice), t, 0)) continue;
+            // The exclusive target is in the list or is the list (`checkScopeKeeps` refuses one in an inner list), which
+            // the callee may change through it.
+            if (ex_t) |t| if (slice.type.id() == t.id() or mayHold(c, t, slice.type, 0)) continue;
             const id = try markSliceBuffer(c, slice, false, false, false, node, if (key != null) .initTemp() else null);
             if (id != cy.NullId) if (key) |k| try c.call_marks.append(c.alloc, .{ .key = k, .id = id });
         }
@@ -7286,6 +7288,8 @@ fn returnInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr_: *ir.Exp
     switch (expr.code) {
         .lift => return returnInner(c, func, param, expr.cast(.lift).child, acc, depth + 1),
         .init_case => return returnInner(c, func, param, expr.cast(.init_case).child, acc, depth + 1),
+        // A trait object of the borrow (`&self.es[0]` for `-> scope &Dyn[Show]`).
+        .trait => return returnInner(c, func, param, expr.cast(.trait).ref, acc, depth + 1),
         .init => {
             const init = expr.cast(.init);
             for (init.args[0..init.nargs]) |arg| {
@@ -7544,51 +7548,6 @@ fn inVector(c: *cy.Chunk, list: *ir.Expr) !bool {
         }
     }
     return false;
-}
-
-/// Whether a value of type `t` is or can hold a value of type `target` in place or in a list (`N` holds `[]N` of
-/// `type N: kids []N`). A trait object can be any type, and a type too deep to follow is taken as holding it.
-fn typeContains(c: *cy.Chunk, t: *cy.Type, target: *cy.Type, depth: usize) bool {
-    if (t.id() == target.id()) return true;
-    if (t.id() == bt.Str) return false;
-    switch (t.kind()) {
-        .ref_trait, .borrow_trait, .dyn_trait => return true,
-        else => {},
-    }
-    if (depth > 8) return true;
-    if (t.getRefLikeChild()) |child| {
-        if (isBorrowType(t) or t.isRefPointer()) return typeContains(c, child, target, depth + 1);
-    }
-    if (t.isInstanceOf(c.sema.slice_tmpl) or t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl)) {
-        return typeContains(c, t.sym().instance.?.params[0].asPtr(*cy.Type), target, depth + 1);
-    }
-    switch (t.kind()) {
-        .int, .float, .raw, .enum_t, .void, .never, .func_ptr, .func, .func_sym, .pointer => return false,
-        .option => return typeContains(c, t.cast(.option).child_t, target, depth + 1),
-        .vector => return typeContains(c, t.cast(.vector).elem_t, target, depth + 1),
-        .partial_vector => return typeContains(c, t.cast(.partial_vector).elem_t, target, depth + 1),
-        .struct_t => {
-            if (t.fields()) |fields| {
-                for (fields) |f| {
-                    if (typeContains(c, f.type, target, depth + 1)) return true;
-                }
-            } else if (t.isManaged()) return true;
-            if (t.sym().instance) |inst| {
-                for (inst.params, inst.param_types) |param, kind_t| {
-                    if (kind_t.id() != bt.Type) continue;
-                    if (typeContains(c, param.asPtr(*cy.Type), target, depth + 1)) return true;
-                }
-            }
-            return false;
-        },
-        .choice => {
-            for (t.cast(.choice).cases()) |case| {
-                if (typeContains(c, case.payload_t, target, depth + 1)) return true;
-            }
-            return false;
-        },
-        else => return true,
-    }
 }
 
 /// Whether a value of type `t` can hold a list or a span of `elem_t` (`N` of `type N: kids []N` for `N`).

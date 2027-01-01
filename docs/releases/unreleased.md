@@ -332,8 +332,10 @@
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안
   리스트로 빌리는 결과는 지역 변수처럼 '`t.g()` can borrow into a list inside an element ..., so the borrow cannot be
-  checked while the call that takes it runs. ...' 오류다. 배타 결과를 바꾸는 함수에 넘기면(`repE(t.el())`) 맞는 쓰기가
-  panic하던 오탐(`2150c15d`)도 고쳤다.
+  checked while the call that takes it runs. ...' 오류다. 배타 결과도 같다(`setN(t.n0())` of
+  `&&self.es[0].items[0].ns[0]`). 배타 결과를 바꾸는 함수에 넘기면(`repE(t.el())`, 재귀 타입의 `repK(n.kl())`) 맞는 쓰기가
+  panic하던 오탐(`2150c15d`)도 고쳤다. 리스트 원소를 `-> scope &Dyn[T]`로 돌려주는 메서드(`&self.es[0]`)를 안쪽 리스트로
+  잘못 보고 거부하던 것도 풀었다.
 - 가지 span을 `scope` 호출에 넘기거나(`first(if (k == 0) cube[k + 1].span() else ...)`, N-329 회귀) 가지 식을 `switch`가
   잡거나(`switch (if (k == 0) d.ch() else ...)`, N-332), 원소 필드 리스트의 span을 값으로 도는 루프(`for
   xs[0].ns.span() |v|`, N-334)가 빠져 있었다. 이제 오류이거나 panic한다. 빌림 루프처럼 버퍼 전체를 표시하므로, 도는

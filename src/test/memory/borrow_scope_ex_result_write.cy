@@ -1,6 +1,7 @@
 -- An exclusive borrow that a `scope` call returns, passed straight to a function that changes what it points to
 -- (`repE(t.el())` of `&&self.es`, `setE(ide(&&t.es[0]))`), is not marked where the callee can change it. Only the lists
--- around it are (N-353).
+-- around it are (N-353). One in a list inside an element is refused (`borrow_scope_ex_result_recursive_error.cy`). A list
+-- of a recursive type that is the target itself is not marked either (`kl()`).
 type It:
     ns []int
 type E:
@@ -47,6 +48,14 @@ fn repN(r &&[]int):
     r.* = {1, 2, 3}
 fn setN(r &&int):
     r.* = 4
+type N:
+    v    int
+    kids []N
+fn (scope &&N) kl() -> scope &&[]N:
+    return &&self.kids
+fn repK(r &&[]N):
+    r[0] = N{v: 9, kids: {}}
+    r.append(N{v: 10, kids: {}})
 fn mkh() -> H:
     return H{es: {E{items: {It{ns: {1}}, It{ns: {2}}}}, E{items: {}}}}
 fn main():
@@ -67,10 +76,9 @@ fn main():
     t = mkh()
     repI(t.il())
     remI(t.il())
-    setI(t.i0())
-    setIn(t.i0())
-    repN(t.nl())
-    setN(t.n0())
     print(t.es[0].items[0].ns[0])
+    var n N = N{v: 0, kids: {N{v: 1, kids: {N{v: 2, kids: {}}}}}}
+    repK(n.kl())
+    print(n.kids.len())
 
 --cytest: pass

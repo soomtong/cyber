@@ -363,6 +363,8 @@
 - 가지 식을 거친 `switch` 대상(`switch (if (k == 0) c0(&c) else c1(&c)).*`, `(if (k == 0) &cs[0] else &cd).*`)의 빌림
   캡처가 표시되지 않아 case 안에서 사본으로 원소를 바꾸면 해제된 메모리를 읽던 구멍을 막았다(N-340). 돈 갈래가 빌린
   리스트만 표시한다.
+- `scope` 인자로 `?else` · `!else`를 준 결과를 지역이 잡을 때(`v := &first(o ?else &a).ns[0]`, `&first(fl(&b, n) !else
+  &a).ns[0]`) 기본값 쪽 리스트를 표시하지 않던 구멍을 막았다(N-356). 값을 준 쪽만 표시한다.
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안
   리스트로 빌리는 결과는 지역 변수처럼 '`t.g()` can borrow into a list inside an element ..., so the borrow cannot be

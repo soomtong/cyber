@@ -4423,11 +4423,15 @@ fn ownersReadable(c: *cy.Chunk, place: *ir.Expr) !bool {
 /// Adds to `Chunk.alias_branch_lists` the lists that the `scope` call `call`, which returns a span, lends and whose
 /// elements are those of the span (`hh.xs` of `hh.items()`). False when there is none.
 fn appendSpanCallLists(c: *cy.Chunk, call: *ir.Expr, cond: BranchCond) !bool {
+    return appendCallLists(c, call, elemType(call), cond);
+}
+
+/// `appendSpanCallLists` for a call that returns lists of elements `elem_t`.
+fn appendCallLists(c: *cy.Chunk, call: *ir.Expr, elem_t: *cy.Type, cond: BranchCond) !bool {
     const arg = scopeArgOf(call) orelse return false;
     var lent: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer lent.deinit(c.alloc);
     try collectArgSlices(c, arg, call.type, &lent);
-    const elem_t = elemType(call);
     var found = false;
     for (lent.items) |q| {
         if (!isManagedSlice(c, q.place.type) and !isMarkedSpan(c, q.place.type)) continue;
@@ -4503,6 +4507,20 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
             try c.alias_branch_lists.append(c.alloc, .{ .expr = e, .cond = val.cond });
             continue;
         }
+        // A borrow of a list that a `scope` call returns, also in an option or a result (`fl(&b, n) !else &a` of
+        // `fl(scope xs &[]It, n int) -> scope !&[]It`): the lists that it lends (N-356).
+        if ((e.code == .call or e.code == .call_trait) and scopeArgOf(e) != null) {
+            if (listBorrowElem(c, e.type)) |elem_t| {
+                if (try appendCallLists(c, e, elem_t, val.cond)) continue;
+                return res;
+            }
+        }
+        // The borrow of a list that a local of the program holds, also in an option (`o ?else &a` of `o ?&[]It`): the
+        // list through it, read when its branch ran (N-356).
+        if (try heldListOf(c, e, val.cond)) |list| {
+            try c.alias_branch_lists.append(c.alloc, .{ .expr = list, .cond = val.cond });
+            continue;
+        }
         // The value of an inner branch expression (`if (a) (if (b) &xs else &ys) else &zs`).
         const inner = branchLocal(c, e) orelse return res;
         const lists = inner.lists orelse return res;
@@ -4515,6 +4533,44 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
     }
     res.lists = .{ first, @intCast(c.alias_branch_lists.items.len) };
     return res;
+}
+
+/// The element type of the list that a value of type `t` borrows: `&[]T`, also in an option or a result.
+fn listBorrowElem(c: *cy.Chunk, t_: *cy.Type) ?*cy.Type {
+    var t = t_;
+    if (t.kind() == .option) t = t.cast(.option).child_t;
+    if (t.kind() == .result) t = t.cast(.result).child_t;
+    if (t.kind() != .borrow) return null;
+    const child = t.cast(.borrow).child_t;
+    if (!isManagedSlice(c, child)) return null;
+    return child.sym().instance.?.params[0].asPtr(*cy.Type);
+}
+
+/// The list that the local of the program `e` borrows (`o` of `o &[]It` or `o ?&[]It`), when the branch of `cond`
+/// can be told apart: the option is unwrapped only when that branch ran (`guardRange`).
+fn heldListOf(c: *cy.Chunk, e: *ir.Expr, cond: BranchCond) !?*ir.Expr {
+    if (e.code != .local or branchLocal(c, e) != null or tempSrc(c, e) != null) return null;
+    const id = liveLocalOfIr(c, e.cast(.local).id) orelse return null;
+    if (c.varStack.items[id].inner.local.hidden) return null;
+    var cur = e;
+    var t = e.type;
+    if (t.kind() == .option) {
+        if (!condUsable(c, cond)) return null;
+        const opt = t.cast(.option);
+        t = opt.child_t;
+        if (opt.zero_union) {
+            cur = try c.ir.newExpr(.unwrap_nz, t, e.node, .{ .option = cur });
+        } else {
+            // As `o.?` reads it (`sema_expr.semaUnwrapOption`).
+            const addr = try c.ir.newExpr(.address_of, try sema.getPtrType(c, e.type), e.node, .{ .expr = cur });
+            const loc = try c.ir.newExpr(.unwrap_addr, try sema.getPtrType(c, t), e.node, .{ .choice = addr, .tag = 1 });
+            cur = try c.ir.newExpr(.deref, t, e.node, .{ .expr = loc });
+        }
+    }
+    if (t.kind() != .borrow) return null;
+    const child = t.cast(.borrow).child_t;
+    if (!isManagedSlice(c, child)) return null;
+    return try c.ir.newExpr(.deref, child, e.node, .{ .expr = cur });
 }
 
 /// Reports a branch value that borrows an element at a computed index, when the kept value reads the hidden local

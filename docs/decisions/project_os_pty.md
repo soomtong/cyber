@@ -54,11 +54,15 @@
     무시)이나 `nohup`(SIGHUP 무시)에서 띄워도 Ctrl-C · hangup이 먹게 하려는 것이다(node-pty와 같다). slave와 errno
     파이프는 0..2면 3 이상으로 옮긴다(stdio를 닫은 임베딩 호스트). Linux는 errno 파이프를 `pipe2(O_CLOEXEC)`로 연다.
     다른 대기자가 먼저 거두면(`ECHILD`) `wait`는 `error.Unknown`이고 pid에 신호를 보내지 않는다.
-13. 구현: `std.process.spawn`에는 `setsid` · `TIOCSCTTY` 훅이 없어 `os_pty.zig`가 직접 fork · exec한다. fork 전에
+13. 보안 리뷰 뒤: 신호는 `stopProgram`을 거친다. 아직 거두지 않은 자식이면(pid가 재사용될 수 없다) `WNOHANG`으로
+    한 번 더 보고, 끝났으면 거두고 신호를 보내지 않으며, `ECHILD`면 `lost`로 둔다. 시간 제한은 프로그램이 거둬졌어도
+    출력이 끝나기 전에는 살아 있다(남은 자손의 출력). `wait_code`의 마지막 버리기는 10 MiB까지. 대기 버퍼는 drain마다
+    읽은 앞부분을 지워 목록 길이가 상한을 넘지 않는다.
+14. 구현: `std.process.spawn`에는 `setsid` · `TIOCSCTTY` 훅이 없어 `os_pty.zig`가 직접 fork · exec한다. fork 전에
     argv · envp · 경로를 다 만들고(자식은 async-signal-safe 호출만), `/dev/ptmx`와 slave를 `O_CLOEXEC`로 부모에서
     연다. 자식은 신호 마스크를 비우고 `setsid` → `ioctl(TIOCSCTTY)` → `dup2` 0 · 1 · 2 → `chdir` → `execve`, 실패하면
     `O_CLOEXEC` 파이프로 errno를 알린다. 프로그램 찾기는 `os.cmd`의 `findProgram`(지금의 `PATH`)을 같이 쓴다.
-14. Windows는 ConPTY(`CreatePseudoConsole` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`)로 따로 만든다(다음 단계). 그
+15. Windows는 ConPTY(`CreatePseudoConsole` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`)로 따로 만든다(다음 단계). 그
     전까지는 `error.Unsupported`. wasm도 `error.Unsupported`.
-15. 패키지로 미룬 것: `expect(pattern)` · `sendline` 같은 대화 자동화, VT 파서와 화면 버퍼, 녹화(asciicast), raw 모드
+16. 패키지로 미룬 것: `expect(pattern)` · `sendline` 같은 대화 자동화, VT 파서와 화면 버퍼, 녹화(asciicast), raw 모드
     토글(`termios`).

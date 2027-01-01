@@ -115,6 +115,10 @@ fn run_all() -> !void:
     t.eq(0, g.wait_code()!)
     t.eq(true, time.monotonic() - start < time.seconds(3))
 
+    -- A process left behind that writes on does not hold wait().
+    y := os.cmd({'sh', '-c', 'yes & sleep 0.1'}).timeout(time.seconds(10)).start_pty()!
+    t.eq(0, y.wait_code()!)
+
     -- Many bytes, in chunks of at most 64 KiB.
     big := os.cmd({'sh', '-c', 'head -c 200000 /dev/zero | tr "\\000" a'}).start_pty()!
     all := big.read_all()!

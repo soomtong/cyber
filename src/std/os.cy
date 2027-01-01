@@ -1060,11 +1060,14 @@ fn (&Pty) wait_code() -> CmdError!int:
         if st.fail != 0:
             return cmd_error(st.fail)
         if st.code >= 0:
-            -- What is still there is dropped without waiting.
-            while !ended:
+            -- What is still there is dropped without waiting, up to 10 MiB, since a process that the program left
+            -- behind could write on without end.
+            var dropped int = 0
+            while !ended and dropped < PtyReadAllMax:
                 raw := self.read_part(0)
                 if raw.fail != 0 or raw.code == 0 or raw.out.len() == 0:
                     break
+                dropped += raw.out.len()
             return st.code
         if !ended:
             raw := self.read_part(PtyEndLookMs)

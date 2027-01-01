@@ -30,6 +30,8 @@ const Pty = struct {
     deadline: ?std.Io.Clock.Timestamp = null,
     /// The time limit passed and the program was stopped. The reads, writes and waits return `timed_out` from then on.
     timed_out: bool = false,
+    /// A read found the end of the output.
+    eof: bool = false,
     /// Another waiter of this process reaped the program (`ECHILD`: a `SIGCHLD` that is ignored, a `wait(-1)` of the
     /// host). Its code is unknown, and its pid is not signalled.
     lost: bool = false,
@@ -47,8 +49,8 @@ const Pty = struct {
     fn destroy(p: *Pty) void {
         if (comptime posix_pty) {
             _ = std.c.close(p.master);
-            if (p.code == null and !p.lost) {
-                killGroup(p.pid);
+            stopProgram(p);
+            if (p.running()) {
                 var status: c_int = 0;
                 while (std.c.waitpid(p.pid, &status, 0) < 0 and std.c._errno().* == @intFromEnum(posix.E.INTR)) {}
             }
@@ -66,13 +68,32 @@ const Pty = struct {
 /// Whether the time limit passed. When it did, the program is stopped.
 fn overTime(p: *Pty) bool {
     if (p.timed_out) return true;
-    // A program that ended before its time stays ended: waiting again returns its code.
-    if (!p.running()) return false;
     const deadline = p.deadline orelse return false;
     if (std.Io.Clock.Timestamp.now(stdx.io(), .awake).compare(.lt, deadline)) return false;
+    // A program that ended, with its output, before its time stays ended: waiting again returns its code, and a read
+    // the end. Output that a process it left behind still writes stays under the limit.
+    if (!p.running() and p.eof) return false;
     p.timed_out = true;
-    killGroup(p.pid);
+    stopProgram(p);
     return true;
+}
+
+/// Stops the process group of the program while the program was not reaped. Its pid cannot name another process
+/// then, since an unreaped child keeps it. A program that ended meanwhile is reaped instead, and one that another
+/// waiter of this process reaped (`ECHILD`) is not signalled.
+fn stopProgram(p: *Pty) void {
+    if (!p.running()) return;
+    var status: c_int = 0;
+    const r = std.c.waitpid(p.pid, &status, std.c.W.NOHANG);
+    if (r == p.pid) {
+        p.code = codeOf(@bitCast(status));
+        return;
+    }
+    if (r < 0 and errno() == @intFromEnum(posix.E.CHILD)) {
+        p.lost = true;
+        return;
+    }
+    killGroup(p.pid);
 }
 
 /// `SIGKILL` to the process group of the program, which is its own (`setsid`), and to the program itself in case it
@@ -420,6 +441,7 @@ pub fn ptyRead(t: *C.Thread) anyerror!C.Ret {
             return C.RetOk;
         }
         if (n == 0) {
+            p.eof = true;
             ret(t, "", 0, .none);
             return C.RetOk;
         }
@@ -428,6 +450,7 @@ pub fn ptyRead(t: *C.Thread) anyerror!C.Ret {
             .INTR => continue,
             // Linux: every slave descriptor was closed.
             .IO => {
+                p.eof = true;
                 ret(t, "", 0, .none);
                 return C.RetOk;
             },
@@ -508,6 +531,13 @@ pub fn ptyWrite(t: *C.Thread) anyerror!C.Ret {
 /// Reads what is there into `pending`, without waiting. Returns `too_big` when `pending` is full at 10 MiB, before
 /// anything is lost: only what fits is read.
 fn drain(p: *Pty) os.CmdFail {
+    // The bytes that were read go, so that the list holds no more than the cap.
+    if (p.pending_head > 0) {
+        const rest = p.pending.items[p.pending_head..];
+        std.mem.copyForwards(u8, p.pending.items[0..rest.len], rest);
+        p.pending.shrinkRetainingCapacity(rest.len);
+        p.pending_head = 0;
+    }
     var buf: [read_chunk]u8 = undefined;
     while (true) {
         const held = p.pending.items.len - p.pending_head;
@@ -556,6 +586,13 @@ pub fn ptyOp(t: *C.Thread) anyerror!C.Ret {
         .fd => ret(t, "", p.master, .none),
         .pid => ret(t, "", p.pid, .none),
         .poll_end => {
+            // A code that is known stays, unless the time limit passed first.
+            if (!p.timed_out) {
+                if (p.code) |code| {
+                    ret(t, "", code, .none);
+                    return C.RetOk;
+                }
+            }
             if (overTime(p)) {
                 // Reaped here, so that the program does not stay a zombie until the `Pty` goes away.
                 if (p.running()) {
@@ -584,7 +621,7 @@ pub fn ptyOp(t: *C.Thread) anyerror!C.Ret {
             ret(t, "", p.code orelse -1, .none);
         },
         .kill => {
-            if (p.running()) killGroup(p.pid);
+            stopProgram(p);
             ret(t, "", 0, .none);
         },
         .resize => {

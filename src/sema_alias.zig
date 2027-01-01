@@ -6417,11 +6417,19 @@ pub fn loopSliceUnmarked(c: *cy.Chunk, place: *ir.Expr) bool {
 }
 
 pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, by_value: bool, node: *ast.Node) !?sema.LocalId {
-    // A span marks the buffer that it points into (`for us[k + 0].span() |it|`, N-327).
-    if (!isManagedSlice(c, place.type) and !isMarkedSpan(c, place.type)) return null;
+    // A span marks the buffer that it points into (`for us[k + 0].span() |it|`, N-327). The iterator reads the buffer of
+    // any other iterable too, which an element of an outer list owns (`for xs[0].ns |&v|`, N-334): the outer lists are
+    // marked.
+    if (!isManagedSlice(c, place.type) and !isMarkedSpan(c, place.type)) {
+        try markOuterSlices(c, place, node);
+        return null;
+    }
     // A value capture copies an element that is not managed, and only the elements of a managed slice share memory
     // with it (`project_case_payload_borrows.md`).
-    if (by_value and !elemType(place).isManaged()) return null;
+    if (by_value and !elemType(place).isManaged()) {
+        try markOuterSlices(c, place, node);
+        return null;
+    }
     // For a slice that cannot be read again (`for rows[k - 1] |&r|`), the outer ones that can be are still marked
     // (`rows`).
     var marked: ?sema.LocalId = null;

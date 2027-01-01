@@ -2208,7 +2208,9 @@ With `ys := G` and `run(&ys)`, a step that assigns `G[0]` panics with 'Cannot ch
 the stack borrows `steps`, ...'. The same holds for a loop over a global (`for G |step|`) while another global or a local
 that shares the buffer is changed, and for a loop over a list that a `scope` call returns or that a computed index
 reaches (`for firstl(&ys) |&it|`, `for rows[k - 1] |&r|`), or over a span of such a list (`for rows[k - 1].span() |r|`,
-a span that a trait method returns). Change the list after the loop, or loop over a copy of the elements. Because of the
+a span that a trait method returns). A loop over a list in an element of another list (`for xs[0].ns |&v|`) marks
+that outer list too, so replacing `xs[0]` through a copy in the body panics, also when the inner elements own nothing.
+Change the list after the loop, or loop over a copy of the elements. Because of the
 mark, the capture does not take a reference of its own to the element: a loop that only reads, calls or borrows the
 element does no reference counting for it.
 

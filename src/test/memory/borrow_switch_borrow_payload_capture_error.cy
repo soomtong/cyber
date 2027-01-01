@@ -14,7 +14,7 @@ fn main():
             pass
 
 --cytest: error
---CompileError: Cannot capture the payload of `b` by borrow: the payload is or holds a borrow, and an assignment to `b` is not checked against a borrow of its payload. Capture it by value: `|x|`.
+--CompileError: Cannot capture the payload of `b` by borrow: it is or holds a borrow, and an assignment to `b` is not checked against a borrow of its payload. Capture it by value: `|x|`.
 --
 --@MainPath():10:18:
 --        case .r |&x|:

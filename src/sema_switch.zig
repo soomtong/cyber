@@ -601,7 +601,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
                 const name = borrow.child.cast(.ident).name.slice();
                 // A write of the control is not checked against a borrow of its payload (N-232).
                 if (sema_borrow.uncheckedBorrowPayload(info.control_t) and !capture_t.isPlainData(0)) {
-                    return c.reportErrorFmt("Cannot capture the payload of `{}` by borrow: the payload is or holds a borrow, and an assignment to `{}` is not checked against a borrow of its payload. Capture it by value: `|{}|`.", &.{ v(c.nodeString(info.control_n)), v(c.nodeString(info.control_n)), v(name) }, case.data.case.capture.?);
+                    return c.reportErrorFmt("Cannot capture the payload of `{}` by borrow: it is or holds a borrow, and an assignment to `{}` is not checked against a borrow of its payload. Capture it by value: `|{}|`.", &.{ v(c.nodeString(info.control_n)), v(c.nodeString(info.control_n)), v(name) }, case.data.case.capture.?);
                 }
                 const borrow_t = try sema.getBorrowType(c, capture_t);
                 capture = try sema_expr.semaAddressOf(c, capture, borrow_t, case.data.case.capture.?);

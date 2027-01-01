@@ -729,6 +729,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_option_borrow_payload_field_error.cy");
     run.case("memory/borrow_switch_borrow_payload_capture_error.cy");
     run.case("memory/borrow_option_borrow_payload_slot_error.cy");
+    run.case("memory/borrow_option_borrow_payload_receiver_error.cy");
+    run.case("memory/borrow_option_borrow_payload_inner_error.cy");
     run.case("memory/borrow_switch_capture_local_error.cy");
     run.case("memory/borrow_switch_capture_owner_error.cy");
     run.case("memory/borrow_unwrap_capture.cy");

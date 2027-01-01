@@ -2521,6 +2521,11 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                     const target_child_t = target_t.cast(.borrow).child_t;
                     if (arg.data.receiver.type == target_child_t) {
                         // Implicit T -> &T
+                        // A method of a span borrows into its buffer, not the span itself (`o.?[1]` of `o ?[&]int`).
+                        const rt = arg.data.receiver.type;
+                        if (!rt.isInstanceOf(c.sema.span_tmpl) and !rt.isInstanceOf(c.sema.const_span_tmpl)) {
+                            try sema_borrow.checkPayloadSlotBorrow(c, arg.data.receiver.ir, node);
+                        }
                         const rec = try sema_move.semaManage(c, arg.data.receiver, node);
                         const addressable = try sema_move.semaEnsureAddressable(c, rec, node);
                         if (addressable.recParentLocal()) |parent_local| {

@@ -2335,6 +2335,7 @@ fn ungrouped(node: *ast.Node) *ast.Node {
 pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
     try sema_access.checkPartialMoveWhole(c, child, "borrow", node);
     try sema_move.checkSharedCaptureBorrow(c, child, node);
+    try checkPayloadSlotBorrow(c, child.ir, node);
     const eff_child = try sema_move.semaEnsureAddressable(c, child, node);
 
     // Before the owner is looked up: an element of a span (`&&xs[0]` of `xs [&]T`) has none.
@@ -2729,15 +2730,48 @@ fn payloadContainer(expr: *ir.Expr) ?*ir.Expr {
     }
 }
 
-/// Rejects a borrow of the payload of `child` in place when an assignment to its option or choice is not checked
-/// against it (`uncheckedBorrowPayload`): `p := &w.?` then `w = none` would leave `p` pointing at a payload that is gone.
-fn checkPayloadSlotBorrow(c: *cy.Chunk, child: *ir.Expr, node: *ast.Node) !void {
-    const container = payloadContainer(child) orelse return;
-    // A payload of plain data reads as some value of its type after another case is written.
-    if (!uncheckedBorrowPayload(container.type) or child.type.isPlainData(0)) return;
-    const payload = trimBorrowText(c.nodeString(node));
-    const name = if (std.mem.endsWith(u8, payload, ".?")) payload[0 .. payload.len - 2] else c.nodeString(container.node);
-    return c.reportErrorFmt("Cannot borrow the payload of `{}` in place: the payload is or holds a borrow, and an assignment to `{}` is not checked against a borrow of its payload. Copy the payload instead (`{}`).", &.{ v(name), v(name), v(payload) }, node);
+/// Rejects a borrow of a place in the payload of an option or a choice when an assignment to that option or choice is
+/// not checked against it (`uncheckedBorrowPayload`): `p := &w.?` then `w = none` would leave `p` pointing at a
+/// payload that is gone. The place can be further inside the payload (`&w.?.a`, an element of a vector in it), up to
+/// where the path leaves the memory of the option through a borrow or a pointer. A place of plain data reads as some
+/// value of its type after another case is written.
+pub fn checkPayloadSlotBorrow(c: *cy.Chunk, child: *ir.Expr, node: *ast.Node) !void {
+    if (child.type.isPlainData(0)) return;
+    var cur = child;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        if (payloadContainer(cur)) |container| {
+            if (uncheckedBorrowPayload(container.type)) {
+                const text = trimBorrowText(c.nodeString(node));
+                return c.reportErrorFmt("Cannot borrow `{}` in place: it is or holds a borrow in the payload of an option or a choice that holds only borrows, and an assignment to that option or choice is not checked against a borrow of its payload. Copy it instead.", &.{v(text)}, node);
+            }
+            cur = container;
+            continue;
+        }
+        switch (cur.code) {
+            .field => {
+                cur = cur.cast(.field).rec;
+                // A field read through a borrow or a pointer (`p.?.b.its` of `b &D`) is in other memory.
+                switch (cur.type.kind()) {
+                    .pointer, .borrow, .ex_borrow, .borrow_trait => return,
+                    else => {},
+                }
+            },
+            .deref => {
+                // An element of a vector in place (`@index_addr`). Any other dereference leaves the memory.
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) return;
+                const call = inner.cast(.call);
+                if (call.numArgs == 0 or !cy.sema_alias.builtinIndex(c, call.func)) return;
+                var rec = call.args[0];
+                if (rec.code == .address_of) rec = rec.cast(.address_of).expr;
+                const rec_t = rec.type;
+                if (rec_t.kind() != .vector and rec_t.kind() != .partial_vector) return;
+                cur = rec;
+            },
+            else => return,
+        }
+    }
 }
 
 pub fn semaBorrow(c: *cy.Chunk, child: sema.ExprResult, node: *ast.Node) !sema.ExprResult {

@@ -6516,10 +6516,12 @@ A case capture of a `switch` borrows what the control borrows. A value capture `
 
 An option or a choice that holds only borrows (`?&int`, `?P` of `type P: a &int`, `case r &int`) counts as the
 borrows that it holds, so an assignment to it is not checked against a borrow of its own payload. Such a borrow is
-an error: `p := &w.?` of `w ?&int` is 'Cannot borrow the payload of `w` in place: the payload is or holds a borrow,
-and an assignment to `w` is not checked against a borrow of its payload. Copy the payload instead (`w.?`).', and
-`case .r |&x|` is 'Cannot capture the payload of `b` by borrow: ... Capture it by value: `|x|`.'. Copy the payload:
-`p := w.?` is the borrow itself. A payload of plain data (`case num int`) can still be borrowed.
+an error: `p := &w.?` of `w ?&int` is 'Cannot borrow `w.?` in place: it is or holds a borrow in the payload of an
+option or a choice that holds only borrows, and an assignment to that option or choice is not checked against a borrow
+of its payload. Copy it instead.'. So is a place further inside the payload (`&w.?.a`, an element of a vector in it)
+and a method that takes `&self` of such a payload (`w.?.slot()`). `case .r |&x|` is 'Cannot capture the payload of `b`
+by borrow: ... Capture it by value: `|x|`.'. Copy the payload: `p := w.?` is the borrow itself. A payload of plain
+data (`case num int`) can still be borrowed.
 
 A borrow of a place in a borrow container (`&&r`, `&r.p`) points into the container. So it cannot outlive the container either, even when the local that the container borrows from lives longer.
 

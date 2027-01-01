@@ -1795,6 +1795,14 @@ fn collectBranchArgSlices2(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: b
         return c.reportErrorFmt("`{}` nests branch expressions in literals too deeply to check what the call returns from it. Keep a part in a local first.", &.{v(placeText(c, val.node))}, val.node);
     }
     const branch = branchLocalOf(c, val) orelse {
+        // The payload of an option made with a branch expression (`d3(op ?else P2{..})` lifts it to `?P2`,
+        // `d3(?P2(if ...))`).
+        var inner = val;
+        if (inner.code == .local) inner = hiddenInit(c, inner) orelse inner;
+        if (literalPayload(c, inner)) |payload| {
+            const pv = copiedFrom(c, payload);
+            if (pv.code == .local and branchLocalOf(c, pv) != null) return collectBranchArgSlices2(c, pv, res_t, keep, out, depth + 1);
+        }
         // A literal whose part is a branch expression (`d2(P2{a: &c, b: if (k == 0) &cl[0] else &e})`).
         const lit = literalOf(c, val) orelse return;
         const init = lit.cast(.init);
@@ -8143,7 +8151,9 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     for (places.items, 0..) |place, place_idx| {
         try checkNoLaterCall(c, place, p.proc);
         if (c.alias_return == .plain) continue;
-        var cur = place.place;
+        // A reference that `holdPointer` moved into a hidden local of the statement (`hd.r` of `hd.r.fm()`) is read from
+        // its place after the statement (N-350).
+        var cur = try unsubstPlace(c, place.place);
         var elems = place.elems;
         // A local span of the elements themselves (`s := xs.span()`) reads them in place, and a borrow into one of them
         // is marked where it is taken (`isMarkedSpan`). Marking the elements for the span would make a write through
@@ -9297,6 +9307,23 @@ fn isParamRef(c: *cy.Chunk, ptr: *ir.Expr, param: sema.LocalId) bool {
         if (h.holder == id) return false;
     }
     return true;
+}
+
+/// `place`, read from where `holdPointer` took the reference that its path starts from, when that was moved into a
+/// hidden local of the statement (`Chunk.alias_ptr_subst`) from a local of the program (`hd.r`). A reference that a
+/// global holds can be replaced by a call after the statement, so its copy stays (`globalRefCopyRoot`, N-241).
+fn unsubstPlace(c: *cy.Chunk, place: *ir.Expr) !*ir.Expr {
+    const root = placeLocalRoot(place) orelse return place;
+    if (root.code != .local or substOrig(c, root) == root) return place;
+    const orig = clonePlace2(c, place, true) catch |err| switch (err) {
+        error.Unexpected => return place,
+        else => return err,
+    };
+    const orig_root = placeLocalRoot(orig) orelse return place;
+    if (orig_root.code != .local) return place;
+    const id = liveLocalOfIr(c, orig_root.cast(.local).id) orelse return place;
+    if (c.varStack.items[id].inner.local.hidden) return place;
+    return orig;
 }
 
 /// The expression that `holdPointer` moved into the hidden local `expr` for the statement, or `expr`.

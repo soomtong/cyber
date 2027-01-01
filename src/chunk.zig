@@ -291,7 +291,9 @@ pub const Chunk = struct {
     /// The branch values of the statement that no branch expression has taken yet (`sema_alias.noteBranchValue`).
     alias_branch_vals: std.ArrayList(cy.sema_alias.BranchVal) = .empty,
     /// The lists that the branches of a branch expression borrow themselves (`&ys[0]`, `BranchLocal.lists`).
-    alias_branch_lists: std.ArrayList(*cy.ir.Expr) = .empty,
+    alias_branch_lists: std.ArrayList(cy.sema_alias.BranchList) = .empty,
+    /// The hidden `_branch` locals whose fields the branches of a branch expression set (`sema_alias.BranchCond`).
+    alias_branch_tags: std.ArrayList(cy.sema_alias.BranchTagLocal) = .empty,
     /// The `scope` calls of a program function that branch values are (`sema_alias.BranchLocal.calls`).
     alias_branch_calls: std.ArrayList(*cy.ir.Expr) = .empty,
     /// The branch values of the `if` and `switch` expressions and `?else` · `!else` of the statement being analyzed that
@@ -706,6 +708,7 @@ pub const Chunk = struct {
         self.alias_branch_locals.deinit(self.alloc);
         self.alias_branch_vals.deinit(self.alloc);
         self.alias_branch_lists.deinit(self.alloc);
+        self.alias_branch_tags.deinit(self.alloc);
         self.alias_branch_calls.deinit(self.alloc);
         self.alias_global_branch.deinit(self.alloc);
         self.alias_global_created.deinit(self.alloc);

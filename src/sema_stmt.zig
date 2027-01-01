@@ -245,7 +245,7 @@ pub fn blockNamesFrom(c: *cy.Chunk, stmts: []const *ast.Node, first: usize, name
 }
 
 /// The source text of `stmt` from its start to the end of its last line.
-fn ownText(c: *cy.Chunk, stmt: *ast.Node) ?[]const u8 {
+pub fn ownText(c: *cy.Chunk, stmt: *ast.Node) ?[]const u8 {
     const src = c.compiler.chunks.items[stmt.src()].src;
     const start = stmt.pos();
     var end = stmt.end();
@@ -372,6 +372,7 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_consumer = c.alias_pad_consumer;
     c.alias_pad_consumer = null;
     defer c.alias_pad_consumer = saved_consumer;
+    if (!isStaticDecl(node)) try cy.sema_alias.prepareBranchTag(c, node);
     const mark = cy.sema_alias.stmtMark(c);
     errdefer cy.sema_alias.resetStmt(c, mark);
     try cy.sema_alias.checkHeadHolds(c, mark);

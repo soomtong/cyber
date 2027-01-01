@@ -3468,6 +3468,8 @@ pub const CreatedBorrow = struct {
     /// With `slice`: `later` before the call that takes the borrow as an argument. Such a call marks no elements, so an
     /// argument after the borrow (`two(&xs[0][1], change())`) still counts against a local that keeps the result.
     later_arg: bool = false,
+    /// The branches that ran when the borrow was made (`BranchCond`).
+    cond: BranchCond = .{},
 
     fn placeNode(self: CreatedBorrow) *ast.Node {
         return self.place_node orelse self.expr.node;
@@ -3946,7 +3948,153 @@ pub const BranchLocal = struct {
 pub const BranchVal = struct {
     expr: *ir.Expr,
     unheld: ?*ast.Node,
+    cond: BranchCond = .{},
 };
+
+/// A list that a branch value borrows (`BranchLocal.lists`) and the branches that gave it.
+pub const BranchList = struct {
+    expr: *ir.Expr,
+    cond: BranchCond = .{},
+};
+
+/// The branches of branch expressions that ran when a borrow was made: the fields `mask` of the hidden `_branch` local
+/// `tag` have the value `value`. Each branch expression has a field of 4 bits, which a branch sets to its number after
+/// its value (`endBranchTag`). A mark of what a branch borrowed reads its path only when that branch ran, so the index
+/// of a branch that did not run is not read again (`if (i < 1) &xs[i][0] else &d`, N-220).
+pub const BranchCond = struct {
+    tag: sema.LocalId = cy.NullId,
+    decl: ?*ir.Stmt = null,
+    mask: u64 = 0,
+    value: u64 = 0,
+
+    fn add(self: *BranchCond, other: BranchCond) void {
+        if (other.mask == 0) return;
+        if (self.mask != 0 and self.tag != other.tag) return;
+        self.tag = other.tag;
+        self.decl = other.decl;
+        self.mask |= other.mask;
+        self.value |= other.value;
+    }
+};
+
+/// A hidden `_branch` local of a function (`BranchCond`) and the fields that branch expressions took of it.
+pub const BranchTagLocal = struct {
+    proc: usize,
+    id: sema.LocalId,
+    decl: *ir.Stmt,
+    used: u8,
+};
+
+/// The field of a branch expression in a `_branch` local.
+pub const BranchTag = struct {
+    id: sema.LocalId,
+    decl: *ir.Stmt,
+    shift: u6,
+};
+
+fn tagLocalLive(c: *cy.Chunk, id: sema.LocalId, decl: ?*ir.Stmt) bool {
+    if (id >= c.varStack.items.len) return false;
+    const local = c.varStack.items[id];
+    return local.type == .local and local.inner.local.declIrStart == decl;
+}
+
+/// The `_branch` local of the function being analyzed that is in scope and has a free field.
+fn liveBranchTag(c: *cy.Chunk) ?*BranchTagLocal {
+    const depth = c.semaProcs.items.len;
+    var i = c.alias_branch_tags.items.len;
+    while (i > 0) {
+        i -= 1;
+        const t = &c.alias_branch_tags.items[i];
+        if (t.proc != depth) continue;
+        if (!tagLocalLive(c, t.id, t.decl)) {
+            _ = c.alias_branch_tags.orderedRemove(i);
+            continue;
+        }
+        return if (t.used < 16) t else null;
+    }
+    return null;
+}
+
+/// Declares a `_branch` local before a statement whose text has a branch expression (`else`, `switch`), when the
+/// function has none in scope with a free field. It is declared before the statement because the marks of a local that
+/// keeps a branch value are made after the statement, once its hidden locals are gone (`holdSliceBuffers`).
+pub fn prepareBranchTag(c: *cy.Chunk, node: *ast.Node) !void {
+    if (c.semaProcs.items.len == 0 or c.semaBlocks.items.len == 0) return;
+    if (liveBranchTag(c) != null) return;
+    const text = cy.sema_stmt.ownText(c, node) orelse return;
+    if (cy.sema_stmt.countNames(text, "else") == 0 and cy.sema_stmt.countNames(text, "switch") == 0) return;
+    const zero = try sema_lit.semaConst(c, 0, c.sema.i64_t, node);
+    const local = try sema_local.declareHiddenLocal(c, "_branch", c.sema.i64_t, zero, node);
+    const decl = c.varStack.items[local.id].inner.local.declIrStart;
+    try c.alias_branch_tags.append(c.alloc, .{ .proc = c.semaProcs.items.len, .id = local.id, .decl = decl, .used = 0 });
+}
+
+/// Takes a field of the `_branch` local (`prepareBranchTag`) for a branch expression with `n` branches. Null when the
+/// expression's value is no borrow or there is no local with a free field: the marks then read every branch's path.
+pub fn beginBranchTag(c: *cy.Chunk, n: usize, target_t: ?*cy.Type) ?BranchTag {
+    if (c.semaProcs.items.len == 0 or n == 0 or n > 15) return null;
+    if (target_t) |t| if (!t.info.borrow_only) return null;
+    const t = liveBranchTag(c) orelse return null;
+    t.used += 1;
+    return .{ .id = t.id, .decl = t.decl, .shift = @intCast((t.used - 1) * 4) };
+}
+
+/// Ends the branch `leaf` (from 1) of a branch expression with the field `tag_`: sets the field after the branch's value
+/// and adds it to the condition of what the branch borrowed from `created_start` of `Chunk.alias_created` and
+/// `vals_start` of `Chunk.alias_branch_vals` on.
+pub fn endBranchTag(c: *cy.Chunk, tag_: ?BranchTag, leaf: usize, res_t: *cy.Type, created_start: usize, vals_start: usize, node: *ast.Node) !void {
+    const tag = tag_ orelse return;
+    if (!res_t.info.borrow_only or !c.block().endReachable) return;
+    if (!tagLocalLive(c, tag.id, tag.decl)) return;
+    const mask = @as(u64, 0xF) << tag.shift;
+    const value = @as(u64, leaf) << tag.shift;
+    const i64_t = c.sema.i64_t;
+    const ir_id = c.varStack.items[tag.id].inner.local.id;
+    const cur = try c.ir.newExpr(.local, i64_t, node, .{ .id = ir_id });
+    const keep = try sema_lit.semaConst(c, ~mask, i64_t, node);
+    const cleared = try c.ir.newExpr(.and_op, i64_t, node, .{ .left = cur, .right = keep.ir });
+    const leaf_v = try sema_lit.semaConst(c, value, i64_t, node);
+    const set = try c.ir.newExpr(.or_op, i64_t, node, .{ .left = cleared, .right = leaf_v.ir });
+    _ = try c.ir.pushStmt(.set_local, node, .{ .id = ir_id, .right = set });
+    const cond: BranchCond = .{ .tag = tag.id, .decl = tag.decl, .mask = mask, .value = value };
+    const depth = c.semaProcs.items.len;
+    for (c.alias_created.items[@min(created_start, c.alias_created.items.len)..]) |*e| {
+        if (e.proc == depth) e.cond.add(cond);
+    }
+    for (c.alias_branch_vals.items[@min(vals_start, c.alias_branch_vals.items.len)..]) |*bv| bv.cond.add(cond);
+}
+
+/// The memory `range` when the branches `cond` ran, else an empty range: the address and the size are read into hidden
+/// locals inside an `if` on the `_branch` local, so the path of a branch that did not run is not read.
+fn guardRange(c: *cy.Chunk, range: [2]*ir.Expr, cond: BranchCond, node: *ast.Node) ![2]*ir.Expr {
+    const i64_t = c.sema.i64_t;
+    const zero_a = try sema_lit.semaConst(c, 0, i64_t, node);
+    const addr = try sema_local.declareHiddenLocal(c, "_baddr", i64_t, zero_a, node);
+    const zero_s = try sema_lit.semaConst(c, 0, i64_t, node);
+    const size = try sema_local.declareHiddenLocal(c, "_bsize", i64_t, zero_s, node);
+    const tag_id = c.varStack.items[cond.tag].inner.local.id;
+    const cur = try c.ir.newExpr(.local, i64_t, node, .{ .id = tag_id });
+    const mask = try sema_lit.semaConst(c, cond.mask, i64_t, node);
+    const field = try c.ir.newExpr(.and_op, i64_t, node, .{ .left = cur, .right = mask.ir });
+    const value = try sema_lit.semaConst(c, cond.value, i64_t, node);
+    const test_ = try c.ir.newExpr(.binary_op, c.sema.bool_t, node, .{
+        .leftT = i64_t, .rightT = i64_t, .op = .equal_equal, .left = field, .right = value.ir,
+    });
+    _ = try sema_local.pushBlock(c, node);
+    _ = try c.ir.pushStmt(.set_local, node, .{ .id = @intCast(addr.ir_id), .right = range[0] });
+    _ = try c.ir.pushStmt(.set_local, node, .{ .id = @intCast(size.ir_id), .right = range[1] });
+    const stmts = try sema_local.popBlock2(c, false);
+    _ = try c.ir.pushStmt(.if_block, node, .{ .cond_expr = test_, .body_head = stmts.first });
+    return .{
+        try c.ir.newExpr(.local, i64_t, node, .{ .id = @intCast(addr.ir_id) }),
+        try c.ir.newExpr(.local, i64_t, node, .{ .id = @intCast(size.ir_id) }),
+    };
+}
+
+/// Whether the mark of a place under `cond` can read the `_branch` local.
+fn condUsable(c: *cy.Chunk, cond: BranchCond) bool {
+    return cond.mask != 0 and tagLocalLive(c, cond.tag, cond.decl);
+}
 
 /// The list whose elements the span `expr` that a call returned is of: the `scope` argument `&list` of the call, when its
 /// elements are those of the span (`ys[0].span()`). A list of the same elements inside them is not told apart (N-325).
@@ -4009,7 +4157,7 @@ fn ownersReadable(c: *cy.Chunk, place: *ir.Expr) !bool {
 
 /// Adds to `Chunk.alias_branch_lists` the lists that the `scope` call `call`, which returns a span, lends and whose
 /// elements are those of the span (`hh.xs` of `hh.items()`). False when there is none.
-fn appendSpanCallLists(c: *cy.Chunk, call: *ir.Expr) !bool {
+fn appendSpanCallLists(c: *cy.Chunk, call: *ir.Expr, cond: BranchCond) !bool {
     const arg = scopeArgOf(call) orelse return false;
     var lent: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer lent.deinit(c.alloc);
@@ -4019,7 +4167,7 @@ fn appendSpanCallLists(c: *cy.Chunk, call: *ir.Expr) !bool {
     for (lent.items) |q| {
         if (!isManagedSlice(c, q.place.type) and !isMarkedSpan(c, q.place.type)) continue;
         if (elemType(q.place) != elem_t or readsStmtLocal(c, q.place)) continue;
-        try c.alias_branch_lists.append(c.alloc, q.place);
+        try c.alias_branch_lists.append(c.alloc, .{ .expr = q.place, .cond = cond });
         found = true;
     }
     return found;
@@ -4071,30 +4219,34 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
         var e = val.expr;
         while (e.code == .lift) e = e.cast(.lift).child;
         if (e.code == .address_of and isManagedSlice(c, e.cast(.address_of).expr.type)) {
-            try c.alias_branch_lists.append(c.alloc, e.cast(.address_of).expr);
+            try c.alias_branch_lists.append(c.alloc, .{ .expr = e.cast(.address_of).expr, .cond = val.cond });
             continue;
         }
         // A span of the elements of a list (`ys[0].span()`, `r.span()`).
         if (try spannedList(c, e)) |list| {
-            try c.alias_branch_lists.append(c.alloc, list);
+            try c.alias_branch_lists.append(c.alloc, .{ .expr = list, .cond = val.cond });
             continue;
         }
         // A span that a `scope` call returns from a list that it lends (`hh.items()`, N-328). A call that returns one
         // of an inner list is refused where it is kept (`Func.scope_inner`).
         if (isMarkedSpan(c, e.type) and (e.code == .call or e.code == .call_trait) and scopeArgOf(e) != null) {
-            if (try appendSpanCallLists(c, e)) continue;
+            if (try appendSpanCallLists(c, e, val.cond)) continue;
             return res;
         }
         // A span in a local (`sp`), whose buffer the mark reads through it.
         if (e.code == .local and isMarkedSpan(c, e.type) and branchLocal(c, e) == null and tempSrc(c, e) == null) {
-            try c.alias_branch_lists.append(c.alloc, e);
+            try c.alias_branch_lists.append(c.alloc, .{ .expr = e, .cond = val.cond });
             continue;
         }
         // The value of an inner branch expression (`if (a) (if (b) &xs else &ys) else &zs`).
         const inner = branchLocal(c, e) orelse return res;
         const lists = inner.lists orelse return res;
         var k = lists[0];
-        while (k < lists[1]) : (k += 1) try c.alias_branch_lists.append(c.alloc, c.alias_branch_lists.items[k]);
+        while (k < lists[1]) : (k += 1) {
+            var list = c.alias_branch_lists.items[k];
+            list.cond.add(val.cond);
+            try c.alias_branch_lists.append(c.alloc, list);
+        }
     }
     res.lists = .{ first, @intCast(c.alias_branch_lists.items.len) };
     return res;
@@ -5201,6 +5353,8 @@ const BorrowedPlace = struct {
     /// `place` is in the initializer of a hidden local that the statement declared (`g.xs` of `&g.xs.span()[0]`, whose
     /// span is in a `_temp`). The initializer cannot be changed to read a hidden local that comes later (`anchorOf2`).
     declared: bool = false,
+    /// The branches that ran when the place was borrowed (`BranchCond`).
+    cond: BranchCond = .{},
 };
 
 /// Adds to `out` the places that the value `expr` borrows: `&p`, the receiver of a `scope` call, and those in a struct
@@ -6715,7 +6869,9 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         }
         for (c.alias_created.items[@min(range[0], c.alias_created.items.len)..@min(range[1], c.alias_created.items.len)]) |e| {
             if (e.proc != p.proc or !e.slice or e.arg_only or e.call_only) continue;
+            const from = places.items.len;
             try collectSlicePlaces(c, e.expr, &places);
+            for (places.items[from..]) |*pl| pl.cond = e.cond;
         }
     }
     // A list that a branch expression gave and that the place indexes (`&(if (c) &ys[0] else &ys[1])[0]`, N-320) is
@@ -6747,16 +6903,17 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             // The element of a span that a `scope` call of a branch returned (`hh.items()`): the call is kept through
             // its result (`Func.scope_inner`).
             if (c.alias_note_keeps) try noteBranchCalls(c, branch, false);
-            for (c.alias_branch_lists.items[range[0]..range[1]]) |list| {
+            for (c.alias_branch_lists.items[range[0]..range[1]]) |blist| {
+                const list = blist.expr;
                 // The key of a map entry is looked up again for the mark, also when its branch did not run
                 // (`if (m.contains(key)) &m[key] else ...`, N-220).
-                if (mapEntryPath(c, list)) {
+                if (mapEntryPath(c, list) and !condUsable(c, blist.cond)) {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list that a branch expression gives, so the borrow cannot be checked while a local keeps it. Keep the value of the branch expression in a local first.", &.{v(placeText(c, pl.node))}, pl.node);
                 }
                 if (!slicePath(c, list, null)) {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again after the statement (a computed index or a call), so the borrow cannot be checked while a local keeps it. Compute the index or the list in a statement before this one.", &.{v(c.nodeString(list.node))}, list.node);
                 }
-                try places.append(c.alloc, .{ .place = list, .ex = pl.ex, .node = pl.node, .slice = true, .elems = true });
+                try places.append(c.alloc, .{ .place = list, .ex = pl.ex, .node = pl.node, .slice = true, .elems = true, .cond = blist.cond });
             }
         }
     }
@@ -6776,7 +6933,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     var would_mark = false;
     // The slices marked for the borrow. The places of two branches can be in the same list (`ys` of
     // `if (c) &&ys[0][0] else &&ys[1][0]`), and a second exclusive mark of it would conflict with the first.
-    var marked: std.ArrayListUnmanaged(struct { slice: *ir.Expr, ex: bool }) = .empty;
+    var marked: std.ArrayListUnmanaged(struct { slice: *ir.Expr, ex: bool, cond: BranchCond }) = .empty;
     defer marked.deinit(c.alloc);
     for (places.items, 0..) |place, place_idx| {
         try checkNoLaterCall(c, place, p.proc);
@@ -6820,23 +6977,33 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             // The mark reads the path of a branch again whichever branch ran (N-220). A map entry with a `str` key is
             // often looked up in the branch that checked it (`if (m.contains(key)) &m[key][0] else ...`), so such a
             // path is not marked rather than panic with 'The map does not have this key.' (N-226).
-            if (place_idx >= branch_start and lentKeyPath(slice)) continue;
+            // A mark that reads the path only when its branch ran (`BranchCond`) looks the key up there.
+            const guarded = c.alias_mark_sink == null and condUsable(c, place.cond);
+            if (place_idx >= branch_start and lentKeyPath(slice) and !guarded) continue;
             if (loopMarksSlice(c, slice, p.target)) continue;
-            // A shared mark does not stand for an exclusive one, which is made too (and panics as before).
+            // A shared mark does not stand for an exclusive one, which is made too (and panics as before). The mark of
+            // another branch does not stand for it either.
             if (for (marked.items) |m| {
-                if ((m.ex or !place.ex) and samePath(m.slice, slice)) break true;
+                if ((m.ex or !place.ex) and samePath(m.slice, slice) and (m.cond.mask == 0 or
+                    (guarded and m.cond.mask == place.cond.mask and m.cond.value == place.cond.value))) break true;
             } else false) continue;
-            try marked.append(c.alloc, .{ .slice = slice, .ex = place.ex });
-            if (hold_slot != null) {
-                try group.append(c.alloc, .{ .range = try sliceBufferArgs(c, slice, true, place.node), .ex = place.ex, .node = place.node });
-                continue;
-            }
+            try marked.append(c.alloc, .{ .slice = slice, .ex = place.ex, .cond = if (guarded) place.cond else .{} });
             if (unslotted) {
                 would_mark = true;
                 continue;
             }
+            if (c.alias_mark_sink != null) {
+                _ = try markSliceBuffer(c, slice, place.ex, true, true, place.node, null);
+                continue;
+            }
+            var range = try sliceBufferArgs(c, slice, true, place.node);
+            if (guarded) range = try guardRange(c, range, place.cond, place.node);
+            if (hold_slot != null) {
+                try group.append(c.alloc, .{ .range = range, .ex = place.ex, .node = place.node });
+                continue;
+            }
             const first: sema.LocalId = @intCast(c.varStack.items.len);
-            _ = try markSliceBuffer(c, slice, place.ex, true, true, place.node, null);
+            _ = try markRange(c, range, place.ex, true, place.node, null);
             try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
             try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
         }

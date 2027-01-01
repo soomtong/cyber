@@ -91,6 +91,9 @@ pub const SwitchInfo = struct {
 
     /// The places that a borrow capture marks, when a case has one (`sema_alias.markCapture`).
     alias_control: ?*sema_alias.SwitchControl = null,
+    /// The field of a `_branch` local that the case values set (`sema_alias.BranchCond`), and the last number given.
+    branch_tag: ?sema_alias.BranchTag = null,
+    branch_no: usize = 0,
 
     /// The moves of outer locals by the cases.
     moves: ?*CaseMoves = null,
@@ -300,6 +303,7 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
     info.moves = &case_moves;
     const created_start = c.alias_created.items.len;
     const vals_start = c.alias_branch_vals.items.len;
+    info.branch_tag = sema_alias.beginBranchTag(c, block.cases.len, cstr.target_t);
     try semaSwitchBody(c, &info, block, control);
     if (case_moves.kept.items.len > 0) {
         try sema_stmt.joinBranchMoves(c, @ptrCast(block), 0, case_moves.branches.items, case_moves.kept.items, true);
@@ -480,6 +484,8 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
     }
 
     try pushCaseBlock(c, info, case);
+    const case_created = c.alias_created.items.len;
+    const case_vals = c.alias_branch_vals.items.len;
     if (case.body_kind == .expr) {
         const body = case.body_data.expr;
         // A jump inside the value (`x ?else continue`) leaves before the result is set.
@@ -505,6 +511,8 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
             .id = c.varStack.items[info.res_local].inner.local.id,
             .right = expr.ir,
         });
+        info.branch_no += 1;
+        try sema_alias.endBranchTag(c, info.branch_tag, info.branch_no, expr.type, case_created, case_vals, body);
     } else {
         try semaExprCaseBlock(c, info, case);
     }
@@ -522,6 +530,8 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
 
 fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control: sema.ExprResult) !*ir.Expr {
     const hasCapture = case.data.case.capture != null;
+    const case_created = c.alias_created.items.len;
+    const case_vals = c.alias_branch_vals.items.len;
 
     var conds_buf: std.ArrayList(*ir.Expr) = .empty;
     defer conds_buf.deinit(c.alloc);
@@ -638,6 +648,8 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
             .id = c.varStack.items[info.res_local].inner.local.id,
             .right = body_expr.ir,
         });
+        info.branch_no += 1;
+        try sema_alias.endBranchTag(c, info.branch_tag, info.branch_no, body_expr.type, case_created, case_vals, body);
     } else if (case.body_kind == .fallthrough) {
         // nop.
     } else if (case.body_kind == .block) {

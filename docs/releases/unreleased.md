@@ -329,6 +329,10 @@
 - `scope` 호출이 돌려준 원소의 필드 리스트를 도는 루프(`for g0(&g).ns |&x|`, `for b.fst().ns |&x|`)가 호출이 빌린
   리스트를 표시하지 않았다(N-337). trait 객체를 거친 `scope` 호출(`d.it(&e)`의 `scope e`, `fn viad(scope d
   &Dyn[Fst])`의 `viad(&b)`)도 표시가 없었다(N-339). 이제 사본으로 원소를 바꾸면 panic한다.
+- 가지 식의 빌림을 지역 변수가 잡을 때 고르지 않은 갈래의 경로를 다시 읽던 panic을 고쳤다(N-220).
+  `o := if (i < 1) &xs[i][0] else &d`가 `i`가 9일 때 'The index 9 is out of bounds.'로 죽었다. 이제 각 갈래가 끝날 때 숨은
+  `_branch` 지역에 번호를 쓰고, 표시는 그 갈래가 돌았을 때만 경로를 읽는다(`if` · `switch` 식, `?else` · `!else`). 가지가
+  맵 항목을 빌리는 꼴(`&(if (m.contains(key)) &m[key] else &zs)[0].ns[0]`)도 오류(N-320) 대신 받는다.
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안
   리스트로 빌리는 결과는 지역 변수처럼 '`t.g()` can borrow into a list inside an element ..., so the borrow cannot be

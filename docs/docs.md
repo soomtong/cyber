@@ -2092,8 +2092,10 @@ branch that cannot be found again after the statement (a computed index or a cal
 call returns in a branch, a `scope` call in a branch that lends a list at such an index (`&pk(&ys[i]).ns[0]` with the
 capture `i` of a `switch` case), and a span in a branch of an inner list (`(if (c) spi(&ys) else spi(&zs))[0]`, where
 `spi` returns `a[0].span()`). An element of a list that a branch borrows (`v := &(if (c) &ys[0] else &zs)[0].ns[0]`)
-or spans (`v := &(if (c) ys[0].span() else zs[0].span())[0].ns[0]`) holds the lists of both branches. A list that a branch
-does not borrow itself (a local borrow `r`, a call, the option of `?else`) or one further inside the branch value
+or spans (`v := &(if (c) ys[0].span() else zs[0].span())[0].ns[0]`, also `hh.items()`, `r.span()` of a borrow `r` and a
+local span) holds the lists of both branches. A span that a branch gives can be kept as it is (`sp := if (i > 0)
+rows[i - 1].span() else dflt.span()`): a borrow through `sp` in a later statement marks its buffer. A list that a branch
+does not borrow itself (a local borrow `r`, a call, the option or the default span of `?else`) or one further inside the branch value
 (`(if (c) w1 else w2).rows[0]`) cannot be found again, and keeping its element is the error '... borrows into the
 elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.
 So is a list that a `scope` call returns (`v := &firstl(&ys)[0].ns[0]` is the error '... borrows into the elements of a

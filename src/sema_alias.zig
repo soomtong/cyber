@@ -3835,14 +3835,39 @@ pub const BranchVal = struct {
 
 /// The list whose elements the span `expr` that a call returned is of: the `scope` argument `&list` of the call, when its
 /// elements are those of the span (`ys[0].span()`). A list of the same elements inside them is not told apart (N-325).
-fn spannedList(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
+fn spannedList(c: *cy.Chunk, expr: *ir.Expr) !?*ir.Expr {
     if (expr.code != .call or !isMarkedSpan(c, expr.type)) return null;
+    if (scopeCalleeOf(expr) != null) return null;
     var arg = scopeArgOf(expr) orelse return null;
     arg = copiedFrom(c, arg);
-    if (arg.code != .address_of) return null;
-    const list = arg.cast(.address_of).expr;
+    const list = if (arg.code == .address_of)
+        arg.cast(.address_of).expr
+    else if (isBorrowType(arg.type))
+        // A borrow of the list (`r.span()` of `r := &ys[0]`).
+        try c.ir.newExpr(.deref, arg.type.getRefLikeChild().?, arg.node, .{ .expr = arg })
+    else
+        return null;
     if (!isManagedSlice(c, list.type) or elemType(list) != elemType(expr)) return null;
+    if (!slicePath(c, list, null) or readsStmtLocal(c, list)) return null;
     return list;
+}
+
+/// Adds to `Chunk.alias_branch_lists` the lists that the `scope` call `call`, which returns a span, lends and whose
+/// elements are those of the span (`hh.xs` of `hh.items()`). False when there is none.
+fn appendSpanCallLists(c: *cy.Chunk, call: *ir.Expr) !bool {
+    const arg = scopeArgOf(call) orelse return false;
+    var lent: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer lent.deinit(c.alloc);
+    try collectArgSlices(c, arg, call.type, &lent);
+    const elem_t = elemType(call);
+    var found = false;
+    for (lent.items) |q| {
+        if (!isManagedSlice(c, q.place.type) and !isMarkedSpan(c, q.place.type)) continue;
+        if (elemType(q.place) != elem_t or readsStmtLocal(c, q.place)) continue;
+        try c.alias_branch_lists.append(c.alloc, q.place);
+        found = true;
+    }
+    return found;
 }
 
 /// What a branch expression takes from the values of its branches (`takeBranchLists`).
@@ -3873,9 +3898,20 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
             try c.alias_branch_lists.append(c.alloc, e.cast(.address_of).expr);
             continue;
         }
-        // A span of the elements of a list (`ys[0].span()`).
-        if (spannedList(c, e)) |list| {
+        // A span of the elements of a list (`ys[0].span()`, `r.span()`).
+        if (try spannedList(c, e)) |list| {
             try c.alias_branch_lists.append(c.alloc, list);
+            continue;
+        }
+        // A span that a `scope` call returns from a list that it lends (`hh.items()`, N-328). A call that returns one
+        // of an inner list is refused where it is kept (`Func.scope_inner`).
+        if (isMarkedSpan(c, e.type) and (e.code == .call or e.code == .call_trait) and scopeArgOf(e) != null) {
+            if (try appendSpanCallLists(c, e)) continue;
+            return res;
+        }
+        // A span in a local (`sp`), whose buffer the mark reads through it.
+        if (e.code == .local and isMarkedSpan(c, e.type) and branchLocal(c, e) == null and tempSrc(c, e) == null) {
+            try c.alias_branch_lists.append(c.alloc, e);
             continue;
         }
         // The value of an inner branch expression (`if (a) (if (b) &xs else &ys) else &zs`).
@@ -4040,7 +4076,9 @@ fn holdElemIndexesIn(c: *cy.Chunk, expr: *ir.Expr, after_code: *bool, node: *ast
         },
         // A field of a value that holds a borrow (`mkw(inner(&ys[k][0])).a`).
         .field => return holdElemIndexesIn(c, expr.cast(.field).rec, after_code, node),
-        .local => try checkBranchIndexes(c, expr),
+        // A span that a branch gives, kept as it is (`sp := if (c) rows[k - 1].span() else ...`), marks its buffer when a
+        // later statement borrows through it (N-329).
+        .local => if (!isMarkedSpan(c, expr.type)) try checkBranchIndexes(c, expr),
         // `(if (c) opt(&ys[k + 1][0]) else none).?`
         .deref, .unwrap_nz, .unwrap_addr => if (placeLocalRoot(expr)) |local| try checkBranchIndexes(c, local),
         .address_of => {
@@ -6417,9 +6455,8 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             if (!elemType(slice).isManaged()) continue;
             const root = placeLocalRoot(slice) orelse continue;
             const branch = branchLocalOf(c, root) orelse continue;
-            // A span that a branch gives marks the lists that its branches span (`ys[0].span()`, `takeBranchLists`). Other
-            // spans are marked through what their `scope` calls borrow (`hh.items()`, N-48).
-            if (!isManagedSlice(c, slice.type) and branch.lists == null) continue;
+            // A span that a branch gives marks the lists that its branches span (`ys[0].span()`, `hh.items()`, a local
+            // span, `takeBranchLists`). One whose lists are not known is the error below (N-328).
             // Only the list that a branch value borrows itself can be marked. A list reached from it (`(if ...).rows`,
             // `(o?.rows_of(&h)).?`) would need its path on each branch.
             var base = slice;
@@ -6582,7 +6619,9 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
             const call = expr.cast(.call);
             const idx = call.func.sig.scope_param_idx;
             if (idx != cy.NullU8 and idx < call.numArgs) {
-                if (c.alias_note_keeps and expr.type.info.borrow_only) try noteScopeKeep(c, expr);
+                // A span that a local keeps as it is marks the buffer it points into when a later statement borrows
+                // through it, and its list can be freed only through the outer lists that the call marks.
+                if (c.alias_note_keeps and expr.type.info.borrow_only and !isMarkedSpan(c, expr.type)) try noteScopeKeep(c, expr);
                 try collectSlicePlaces(c, call.args[idx], out);
                 try collectArgSlices(c, call.args[idx], expr.type, out);
             }

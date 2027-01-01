@@ -144,7 +144,7 @@ fn test_syntax(run: *Runner) void {
     run.case("memory/case_shared_write_error.cy");
     run.case("memory/span_scope_result_panic.cy");
     run.case("memory/span_scope_pick_slice_error.cy");
-    run.case("memory/span_recursive_elem_error.cy");
+    run.case("memory/span_recursive_elem_panic.cy");
     run.case("memory/span_inner_call_arg_panic.cy");
     run.case("memory/index_copy_runs_program.cy");
     run.case("memory/index_panic_hold_copies.cy");
@@ -1190,6 +1190,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_vector_list_error.cy");
     run.case("memory/loop_span_computed_list_panic.cy");
     run.case("memory/loop_trait_span_inner_panic.cy");
+    run.case("memory/borrow_branch_span_kinds_panic.cy");
+    run.case("memory/borrow_else_span_error.cy");
+    run.case("memory/borrow_branch_span_local_panic.cy");
     run.case("memory/borrow_trait_call_computed_index_panic.cy");
     run.case("memory/try_payload_arg_release.cy");
     run.case("memory/slice_share_ex_elem_panic.cy");

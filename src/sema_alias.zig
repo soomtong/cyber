@@ -3820,7 +3820,7 @@ pub fn isKeptKey(local: sema.Local) bool {
 /// too early. Such a borrow is an error, not left unmarked.
 pub fn holdElemIndexes(c: *cy.Chunk, init: *ir.Expr, node: *ast.Node) !void {
     var after_code = false;
-    try holdElemIndexesIn(c, init, &after_code, node);
+    try holdElemIndexesIn(c, init, &after_code, node, true);
 }
 
 /// The hidden local of a branch expression of the statement (`Chunk.alias_branch_locals`): its IR id, the borrows that
@@ -4154,33 +4154,34 @@ fn lentListUnmarked(c: *cy.Chunk, call: *ir.Expr) !bool {
 
 /// `holdElemIndexes` for a part of the value. `after_code` tells whether an operand before `expr` runs code that is
 /// left in place.
-fn holdElemIndexesIn(c: *cy.Chunk, expr: *ir.Expr, after_code: *bool, node: *ast.Node) anyerror!void {
+/// `kept`: the local keeps `expr` as it is, or a part of a literal of it, not what a call gives for it.
+fn holdElemIndexesIn(c: *cy.Chunk, expr: *ir.Expr, after_code: *bool, node: *ast.Node, kept: bool) anyerror!void {
     switch (expr.code) {
-        .lift => return holdElemIndexesIn(c, expr.cast(.lift).child, after_code, node),
-        .init_case => return holdElemIndexesIn(c, expr.cast(.init_case).child, after_code, node),
+        .lift => return holdElemIndexesIn(c, expr.cast(.lift).child, after_code, node, kept),
+        .init_case => return holdElemIndexesIn(c, expr.cast(.init_case).child, after_code, node, kept),
         .init => {
             const data = expr.cast(.init);
-            for (data.args[0..data.nargs]) |arg| try holdOperandIndexes(c, arg, after_code, node);
+            for (data.args[0..data.nargs]) |arg| try holdOperandIndexes(c, arg, after_code, node, kept);
         },
         .call => {
             const call = expr.cast(.call);
-            for (call.args[0..call.numArgs]) |arg| try holdOperandIndexes(c, arg, after_code, node);
+            for (call.args[0..call.numArgs]) |arg| try holdOperandIndexes(c, arg, after_code, node, false);
         },
         .call_trait => {
             const call = expr.cast(.call_trait);
-            for (call.args[0..call.nargs]) |arg| try holdOperandIndexes(c, arg, after_code, node);
+            for (call.args[0..call.nargs]) |arg| try holdOperandIndexes(c, arg, after_code, node, false);
         },
         // A field of a value that holds a borrow (`mkw(inner(&ys[k][0])).a`).
-        .field => return holdElemIndexesIn(c, expr.cast(.field).rec, after_code, node),
+        .field => return holdElemIndexesIn(c, expr.cast(.field).rec, after_code, node, false),
         // A span that a branch gives, kept as it is (`sp := if (c) rows[k - 1].span() else ...`), marks its buffer when a
-        // later statement borrows through it (N-329).
-        .local => if (!isMarkedSpan(c, expr.type) or !try branchSpanOk(c, expr)) try checkBranchIndexes(c, expr),
+        // later statement borrows through it (N-329). Given to a call (`first(if ...)`), what the call returns does not.
+        .local => if (!kept or !isMarkedSpan(c, expr.type) or !try branchSpanOk(c, expr)) try checkBranchIndexes(c, expr),
         // `(if (c) opt(&ys[k + 1][0]) else none).?`
         .deref, .unwrap_nz, .unwrap_addr => if (placeLocalRoot(expr)) |local| try checkBranchIndexes(c, local),
         .address_of => {
             try holdPlaceIndexes(c, expr, after_code.*, node);
             // A place in the result of a call that returns a borrow (`&inner(&ys[k + 0][0]).*`, N-318).
-            if (placeCallRoot(expr.cast(.address_of).expr)) |call| try holdElemIndexesIn(c, call, after_code, node);
+            if (placeCallRoot(expr.cast(.address_of).expr)) |call| try holdElemIndexesIn(c, call, after_code, node, false);
             // A place in the value of a branch expression (`&(if (c) &ys[k + 1][0] else ...).ns[0]`, N-319).
             if (placeLocalRoot(expr.cast(.address_of).expr)) |local| try checkBranchIndexes(c, local);
         },
@@ -4326,8 +4327,8 @@ fn hasComputedIndex(expr: *ir.Expr) bool {
 
 /// Follows an operand that holds a borrow (`holdElemIndexesIn`). An operand that runs code once its indexes are held
 /// (a call, an index that is not held) comes before the operands after it.
-fn holdOperandIndexes(c: *cy.Chunk, arg: *ir.Expr, after_code: *bool, node: *ast.Node) !void {
-    if (isBorrowType(arg.type) or arg.type.info.borrow_only) try holdElemIndexesIn(c, arg, after_code, node);
+fn holdOperandIndexes(c: *cy.Chunk, arg: *ir.Expr, after_code: *bool, node: *ast.Node, kept: bool) !void {
+    if (isBorrowType(arg.type) or arg.type.info.borrow_only) try holdElemIndexesIn(c, arg, after_code, node, kept);
     if (runsCode(c, arg)) after_code.* = true;
 }
 
@@ -6449,6 +6450,34 @@ pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, by_value: bool, node: *ast.N
 /// (`Slice.check_drop` in `core.cy`, N-221) although the object stays alive.
 fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     var cur = place;
+    // A builtin span of a list (`xs[0].ns.span()`, `xs[0].ns[1..]`), also kept in the hidden local of the loop: the
+    // lists that hold that list (N-334).
+    var n: usize = 0;
+    while (n < 16) : (n += 1) {
+        if (cur.code == .local) {
+            if (tempSrc(c, cur)) |src| {
+                cur = src;
+                continue;
+            }
+            const id = liveLocalOfIr(c, cur.cast(.local).id) orelse break;
+            const local = c.varStack.items[id];
+            if (!local.inner.local.hidden) break;
+            cur = local.inner.local.declIrStart.cast(.declare_local).init orelse break;
+            continue;
+        }
+        if (cur.code == .lift) {
+            cur = cur.cast(.lift).child;
+            continue;
+        }
+        if (cur.code != .call or definedByProgram(c, cur.cast(.call).func)) break;
+        const call = cur.cast(.call);
+        if (call.func.sig.scope_param_idx != 0 or call.numArgs == 0) break;
+        var recv = call.args[0];
+        if (recv.code == .address_of) {
+            recv = recv.cast(.address_of).expr;
+        } else if (isBorrowType(recv.type)) break;
+        cur = recv;
+    }
     while (try sliceOfPlace(c, cur)) |slice| {
         if (try behindRef(c, cur)) break;
         cur = slice;
@@ -6897,6 +6926,8 @@ fn noteIterKeeps(c: *cy.Chunk, expr_: *ir.Expr, depth: usize) anyerror!void {
         },
         .local => {
             if (tempSrc(c, expr)) |src| return noteIterKeeps(c, src, depth + 1);
+            // The value of a branch expression (`switch (if (k == 0) d.ch() else Ch.b(1))`) keeps its calls.
+            if (branchLocalOf(c, expr)) |branch| return noteBranchCalls(c, branch, false);
             // A literal kept in a hidden local of the statement to be addressed (`W{p: h.fst()}.p.ns`).
             const id = liveLocalOfIr(c, expr.cast(.local).id) orelse return;
             const local = c.varStack.items[id];
@@ -7087,7 +7118,12 @@ pub fn noteScopeParamWrite(c: *cy.Chunk, id: sema.LocalId) void {
 fn isLocalRead(c: *cy.Chunk, expr: *ir.Expr, id: sema.LocalId) bool {
     if (expr.code != .local) return false;
     const l = c.varStack.items[id];
-    return l.type == .local and l.inner.local.id == expr.cast(.local).id;
+    if (l.type == .local and l.inner.local.id == expr.cast(.local).id) return true;
+    // `self` of a default method of a trait views the receiver (`sema.Proc.default_self`).
+    const self_id = c.proc().default_self;
+    if (self_id == cy.NullId or self_id >= c.varStack.items.len) return false;
+    const s = c.varStack.items[self_id];
+    return s.type == .local and s.inner.local.id == expr.cast(.local).id;
 }
 
 fn returnInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr_: *ir.Expr, acc: *ReturnAcc, depth: usize) anyerror!void {

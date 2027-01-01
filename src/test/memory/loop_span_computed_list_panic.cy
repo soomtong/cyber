@@ -13,7 +13,7 @@ fn main():
         ws[0] = {mk(9)}
 
 --cytest: panic
---panic: Cannot change `the elements of a list` while a call or a loop up the stack borrows `us[k + 0].span()`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `ws[0]` while a call or a loop up the stack borrows `us[k + 0].span()`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():13:9 main:

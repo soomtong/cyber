@@ -292,6 +292,13 @@
   `scope` 호출을 거쳐 그 원소 안의 리스트로 빌리는 합성(`return &self.e0().items[0]`, `it0(h.e0())`, `h.e0().it0()`)도
   놓쳤다(N-330). 이제 앞은 같은 오류, 호출 쪽 합성은 '`it0(h.e0())` is lent a list inside an element that `e0` returns,
   which no call marks, ...' 오류다. `e := h.e0()`로 먼저 받으면 검사된다.
+- trait의 default method가 `scope` 결과를 돌려주면(`fn via() -> scope &It: return self.fst()`) 타입에 복사한 메서드가
+  수신자를 `scope` 매개변수로 두지 않아, `v := b.via()`가 `b`의 리스트를 표시하지 않았다(N-335). 이제 `b.fst()`와
+  같이 표시하고, 본문의 `return`은 `self`가 빌리는 것을 가리켜야 한다.
+- 가지 span을 `scope` 호출에 넘기거나(`first(if (k == 0) cube[k + 1].span() else ...)`, N-329 회귀) 가지 식을 `switch`가
+  잡거나(`switch (if (k == 0) d.ch() else ...)`, N-332), 원소 필드 리스트의 span을 값으로 도는 루프(`for
+  xs[0].ns.span() |v|`, N-334)가 빠져 있었다. 이제 오류이거나 panic한다. 빌림 루프처럼 버퍼 전체를 표시하므로, 도는
+  원소가 아닌 다른 원소를 복사본으로 바꿔도 panic한다.
 - `for`가 `scope` 호출이 준 리스트나 계산 인덱스의 리스트를 돌면(`for firstl(&ys) |&it|`, `for rows[k - 1] |&r|`)
   그 버퍼가 표시되지 않아, 본문에서 복사본으로 원소를 바꾸면 캡처에서 빌린 자리가 해제된 메모리를 읽을 수 있었다
   (N-324). 이제 루프가 버퍼를 표시해 그런 쓰기는 panic한다. span을 값으로 도는 루프(`for us[k + 0].span() |it|`, 가지가

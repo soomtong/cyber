@@ -448,6 +448,9 @@ pub const Proc = struct {
 
     /// Whether this is a method block.
     isMethodBlock: bool = false,
+    /// The local `self` of a method that a type got from a default method of a trait, which views the hidden receiver
+    /// `$self` (`sema_local.pushDefaultMethodParamVars`). What it borrows is what the receiver borrows (N-335).
+    default_self: LocalId = cy.NullId,
 
     /// All locals currently alive in this block.
     /// Every local above the current sub-block is included.

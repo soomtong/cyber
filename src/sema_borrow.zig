@@ -90,7 +90,7 @@ pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usi
     try cy.sema_alias.noteScopeReturn(c, func, param, expr.ir);
 
     if (borrowOwner(c, expr)) |owner| {
-        if (owner != param) return reportReturnOwner(c, param, node);
+        if (owner != param and owner != proc.default_self) return reportReturnOwner(c, param, node);
     } else if (isBorrowType(expr.type)) {
         return c.reportError("Cannot tell which value the returned borrow points into.", node);
     }

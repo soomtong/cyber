@@ -1575,7 +1575,14 @@ fn reserveDefaultMethods(c: *cy.Chunk, type_: *cy.Type, trait_t: *cy.types.Gener
         defer c.func_param_stack.items.len = start;
         try c.func_param_stack.append(c.alloc, sema.FuncParam.init(try sema.getBorrowType(c, type_)));
         try c.func_param_stack.appendSlice(c.alloc, trait_sig.params()[1..]);
-        const scope_param_idx: ?u8 = if (trait_sig.scope_param_idx == cy.NullU8) null else trait_sig.scope_param_idx;
+        // A trait method returns what it borrows from its receiver unless another parameter is `scope`
+        // (`fn via() -> scope &It`). The copy names that receiver, so a call marks what it lends (N-335).
+        const scope_param_idx: ?u8 = if (trait_sig.scope_param_idx != cy.NullU8)
+            trait_sig.scope_param_idx
+        else if (decl.scope_ret)
+            0
+        else
+            null;
         const sig = try c.sema.ensureFuncSig2(c.func_param_stack.items[start..], trait_sig.ret, false, scope_param_idx);
 
         const func = try cy.module.reserveDefaultMethod(c, &sym.head, name, decl, trait_t);

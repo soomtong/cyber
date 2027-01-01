@@ -1172,7 +1172,10 @@ fn pushDefaultMethodParamVars(c: *cy.Chunk, rec_t: *cy.Type, func: *const cy.Fun
         .trait_t = self_t,
         .generic_t = trait_t,
     });
-    _ = try declareLocalInit(c, "self", self_t, sema.ExprResult.init(loc, self_t), node);
+    // `self` borrows the receiver, so what the body returns through it is what the `scope` receiver borrows
+    // (`return self.fst()`, N-335).
+    const self_v = try declareLocalInit(c, "self", self_t, sema.ExprResult.init(loc, self_t), node);
+    proc.default_self = self_v.id;
 }
 
 pub fn appendFuncParamVars(c: *cy.Chunk, ast_params: []const *ast.FuncParam, params: []const sema.FuncParam) !void {

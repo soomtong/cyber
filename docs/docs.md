@@ -4080,7 +4080,9 @@ print(c.describe())       --> circle with area 12.56
 var s ^Dyn[Shape] = ^Circle{radius: 1}
 print(s.describe())       --> circle with area 3.14
 ```
-The default method can be called on the implementing type and through a `Dyn` value.
+The default method can be called on the implementing type and through a `Dyn` value. A default method with a `scope`
+result (`fn via() -> scope &It: return self.fst()`) borrows from the receiver: `v := b.via()` marks what `b` lends, like
+`b.fst()`, and its `return` must point to what `self` borrows.
 
 A type overrides a default method when it declares a method with the same name and the same signature:
 ```cy

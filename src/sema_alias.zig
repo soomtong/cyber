@@ -609,6 +609,10 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                 if (rec.unheld) return reportUnheldRef(c, rec);
                 try markReceiver(c, rec, arg, node, key, i == scope_idx);
                 try addSpanSource(c, rec, arg, node, key, i, &slice_args);
+            } else if (script_ and i != scope_idx) {
+                // A call on a borrow (`hn(t.n0())` of `t &P`) has no receiver place. The lists behind the borrow are
+                // marked as for a local that keeps the result (N-353).
+                try markScopeResultLists(c, arg, null, if (arg.type.kind() == .ex_borrow) arg.type.getRefLikeChild() else null, node, key);
             }
             continue;
         }
@@ -643,7 +647,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (!from_ptr) try markPlacesUnder(c, place, node, key, i == scope_idx);
             try markArg(c, .{ .place = place, .ex = ex, .node = node }, node, key, i == scope_idx);
             // A place read through what a `scope` call returned (`h(&t.fm().*)`, `h(&t.fit().ns[0])`, N-346).
-            if (!from_ptr and i != scope_idx) try markScopeResultLists(c, place, null, node, key);
+            if (!from_ptr and i != scope_idx) try markScopeResultLists(c, place, null, if (ex) place.type else null, node, key);
             if (!ex and !from_ptr and (try sliceOfPlace(c, place)) != null) try slice_args.append(c.alloc, .{ .place = place, .node = node, .idx = i });
         } else {
             // The builtin runs with its other arguments after the check, so only the marks on the way to the place
@@ -1633,7 +1637,7 @@ fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, val: *ir.Expr, node: *ast.Node
         }
     }
     // As the `scope` argument of the call, what keeps the result of that call checks it (`s := spanit(h.e0())`).
-    if (!scope_arg) try markScopeResultLists(c, val, rec.place, node, key);
+    if (!scope_arg) try markScopeResultLists(c, val, rec.place, if (val.type.kind() == .ex_borrow) val.type.getRefLikeChild() else null, node, key);
 }
 
 /// Marks the buffers of the lists that the result of the `scope` call `val` borrows into (`h(1, t.fm())` of
@@ -1644,26 +1648,57 @@ fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, val: *ir.Expr, node: *ast.Node
 /// The marks are shared: they keep the buffers from being freed, and an exclusive mark of the same buffer would conflict
 /// with the marks of the argument itself (`rename(cell(&&zs[1], 0))`). `marked` is the place that the caller marked
 /// already (`ScopeReceiver.place`).
-fn markScopeResultLists(c: *cy.Chunk, val_: *ir.Expr, marked: ?*ir.Expr, node: *ast.Node, key: usize) !void {
+/// `ex_t` is the type of what the callee gets exclusively (`int` of `h(t.fm())` for `r &&int`, `[]E` of
+/// `repE(t.el())`). The callee can replace it and what is in it, so a list of a type that it can hold is left alone
+/// (N-353).
+fn markScopeResultLists(c: *cy.Chunk, val_: *ir.Expr, marked: ?*ir.Expr, ex_t: ?*cy.Type, node: *ast.Node, key: usize) anyerror!void {
     var val = val_;
-    // A builtin on what the call returned (`hsp(t.fit().ns.span())`), or a place under it (`h(&t.fit().ns[0])`,
-    // N-346): the call. Its result is not the value itself then.
+    // A builtin on what the call returned (`hsp(t.fit().ns.span())`, also stacked: `t.fit().ns.span()[1..]`), or a
+    // place under it (`h(&t.fit().ns[0])`, N-346): the call. Its result is not the value itself then. An option or a
+    // literal that holds the result (`ho(t.fit())` for `r ?&It`, `hv(V{r: t.fit()})`) holds what it borrows.
     var is_result = true;
-    if ((val.code != .call and val.code != .call_trait) or scopeCalleeOf(c, val) == null) {
-        const under = if (val.code == .call) scopeArgOf(val) orelse val else val;
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        if (n > 16) return;
+        switch (val.code) {
+            .lift => {
+                val = val.cast(.lift).child;
+                continue;
+            },
+            .init_case => {
+                val = val.cast(.init_case).child;
+                continue;
+            },
+            .init => {
+                const init = val.cast(.init);
+                for (init.args[0..init.nargs]) |arg| {
+                    if (arg.type.info.borrow_only) try markScopeResultLists(c, arg, marked, ex_t, node, key);
+                }
+                return;
+            },
+            else => {},
+        }
+        if ((val.code == .call or val.code == .call_trait) and scopeCalleeOf(c, val) != null) break;
+        const under = if (val.code == .call) scopeArgOf(val) orelse return else val;
         val = tempCallUnder(c, under) orelse return;
-        if (scopeCalleeOf(c, val) == null) return;
         is_result = false;
     }
     const span = is_result and (val.type.isInstanceOf(c.sema.span_tmpl) or val.type.isInstanceOf(c.sema.const_span_tmpl));
-    if (!span and !isBorrowType(val.type) and !val.type.isInstanceOf(c.sema.span_tmpl) and !val.type.isInstanceOf(c.sema.const_span_tmpl)) return;
-    try markCallLists(c, val, span, marked, node, key);
+    if (!val.type.info.borrow_only and !isBorrowType(val.type)) return;
+    // The marks cover the lists that the call is lent, not a list inside their elements, which is judged once every
+    // body is checked (`checkScopeKeeps`, as for a local that keeps the value). An exclusive element is checked once
+    // where it is lent and not marked, as without the call (`checkSliceElemWrite`).
+    if (ex_t == null) {
+        const chain = try appendChain(c, val);
+        try c.compiler.scope_keeps.append(c.alloc, .{ .chunk = c, .node = val.node, .chain = chain, .exact_span = span, .arg = true });
+    }
+    try markCallLists(c, val, span, marked, ex_t, node, key);
 }
 
 /// Marks with shared marks the buffers of the lists that the `scope` call `call` lends (`collectSlicePlaces`), skipping
 /// `marked`. With `span`, the value is the span that the call returns, and the list whose own elements it is of is left
 /// alone (`markScopeResultLists`). With `key`, the marks end with that call (`Chunk.call_marks`), else with the block.
-fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, node: *ast.Node, key: ?usize) !void {
+fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, ex_t: ?*cy.Type, node: *ast.Node, key: ?usize) !void {
     var slices: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer slices.deinit(c.alloc);
     try collectSlicePlaces(c, val, &slices);
@@ -1681,6 +1716,7 @@ fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, nod
             // The hidden locals of the statement (`_ref` of `h(1, gp.fm())`, N-347) live while the call runs.
             if (!slicePath(c, slice, null)) continue;
             if (marked) |m| if (samePath(slice, m)) continue;
+            if (ex_t) |t| if (slice.type.id() == t.id() or mayHold(c, t, slice.type, 0)) continue;
             const id = try markSliceBuffer(c, slice, false, false, false, node, if (key != null) .initTemp() else null);
             if (id != cy.NullId) if (key) |k| try c.call_marks.append(c.alloc, .{ .key = k, .id = id });
         }
@@ -6579,7 +6615,7 @@ fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     // that the call lends, for the loop (N-337). A loop over the result itself marks them already (N-172).
     if (c.alias_mark_sink == null) {
         if (tempCallUnder(c, cur)) |call| {
-            if (scopeCalleeOf(c, call) != null and !isResultOf(c, cur, call)) try markCallLists(c, call, false, null, node, null);
+            if (scopeCalleeOf(c, call) != null and !isResultOf(c, cur, call)) try markCallLists(c, call, false, null, null, node, null);
         }
     }
     if (c.alias_mark_sink == null) {
@@ -6917,6 +6953,8 @@ pub const ScopeKeep = struct {
     /// The kept value is the span that the call returns, as it is: a borrow through it in a later statement marks its
     /// buffer, so only the owner of that buffer has to be marked (`Func.scope_inner_deep`).
     exact_span: bool,
+    /// A call takes the value as an argument (`show(t.g())`), which marks the same lists as a local (N-353).
+    arg: bool = false,
 };
 
 /// Records in `Compiler.scope_chain` the `scope` call `call` and those whose results its argument is or borrows into
@@ -7147,9 +7185,11 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
             while (j > 1) {
                 j -= 1;
                 if (!calleeFlag(compiler, items[j].callee, .elem)) continue;
+                if (k.arg) return c.reportErrorFmt("`{}` is lent a list inside an element that `{}` returns, which no call marks, so the borrow cannot be checked while the call that takes it runs. Keep what `{}` returns in a local first.", &.{ v(c.nodeString(k.node)), v(calleeName(items[j].callee)), v(calleeName(items[j].callee)) }, k.node);
                 return c.reportErrorFmt("`{}` is lent a list inside an element that `{}` returns, which no call marks, so the borrow cannot be checked while a local or a loop keeps it. Keep what `{}` returns in a local first.", &.{ v(c.nodeString(k.node)), v(calleeName(items[j].callee)), v(calleeName(items[j].callee)) }, k.node);
             }
         }
+        if (k.arg) return c.reportErrorFmt("`{}` can borrow into a list inside an element of a list or a vector that `{}` is lent, which the call does not mark, so the borrow cannot be checked while the call that takes it runs. Keep that inner list in a local first.", &.{ v(c.nodeString(k.node)), v(calleeName(first)) }, k.node);
         return c.reportErrorFmt("`{}` can borrow into a list inside an element of a list or a vector that `{}` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.", &.{ v(c.nodeString(k.node)), v(calleeName(first)) }, k.node);
     }
 }

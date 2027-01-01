@@ -2075,8 +2075,10 @@ for a slice whose elements are managed. The cases are:
 - A call runs that got a borrow into an element as an argument (`go(&xs[0][0], xs)`). This includes a borrow that a
   `scope` call returns and that is passed on as it is (`h(1, t.fm())`, an exclusive `&&int`, `h(1, gp.fm())` of a
   global reference), a place or a span under it (`h(&t.fm().*)`, `h(&t.fit().ns[0])`, `hsp(t.fit().ns.span())`), and
-  a span `hs(t.fs())` of `self.rows[0].span()`. A span of the list's own elements still lets the callee write them
-  (`hw(t.fs())`).
+  a span `hs(t.fs())` of `self.rows[0].span()`, also as an option or in a literal (`ho(t.fit())` for `r ?&It`). A span
+  of the list's own elements still lets the callee write them (`hw(t.fs())`), and so does an exclusive result
+  (`repE(t.el())` of `&&self.es`). A result in a list inside an element of a list that the call is lent is the error
+  '... so the borrow cannot be checked while the call that takes it runs. ...', as for a local (below).
 
 Writing an element of a slice that sees marked elements then panics (`ys[0] = v` of `ys := xs`, `v[0] = v` of
 `v := xs[0..1]`, `es[0] = v` in a function that got `xs`). So does a write into a slice that a call or a map returns

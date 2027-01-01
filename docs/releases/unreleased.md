@@ -119,6 +119,11 @@
 
 ## 표준 모듈
 
+- 새 모듈 `crypto`: `seal` · `open`(XChaCha20-Poly1305, 무작위 nonce, 바뀐 값은 `error.Auth`), nonce를 직접 주는
+  `encrypt` · `decrypt`(ChaCha20-Poly1305 · AES-256-GCM도), Ed25519 · ECDSA P-256 서명(`generate`, `key_pair`, `sign`,
+  `verify`), `password_hash` · `password_verify`(기본 argon2id PHC 문자열, bcrypt · scrypt, 다른 시스템의 `$2a$` · `$2y$`
+  · `$argon2i$`도 읽음, 비용 한도를 넘는 저장 문자열은 `error.Format`), `hkdf`. `hash`는 그대로이고 비밀번호 저장은
+  `crypto.password_hash`를 권한다.
 - 새 모듈 `cron`: 5필드 cron 식과 별칭(`@daily` 등) 파싱, `Schedule.next(after)`(시간대의 DST는 Vixie cron 규칙),
   `matches`, 프로세스 안 대기 `wait(zone)`.
 - 테스트 러너: `test.run({test.it('name', fn), ...})`가 케이스마다 스레드를 따로 써서 panic을 그 케이스에 가두고,

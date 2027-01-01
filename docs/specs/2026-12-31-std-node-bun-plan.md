@@ -255,7 +255,7 @@
 
 1. 순서: 이 계획을 백엔드 트랙(PostgreSQL 다음 일 등)보다 먼저 할지.
 2. CLI가 `.env`를 저절로 읽을지(3.1). 권하는 답은 아니다(명시 호출만).
-3. 암호 · 서명을 `hash`에 넣을지 `crypto` 모듈로 뺄지(4.4).
+3. 암호 · 서명을 `hash`에 넣을지 `crypto` 모듈로 뺄지(4.4). 답: 새 `crypto` 모듈, `hash`는 그대로(2027-01-01 사용자).
 4. 테스트 러너를 `cyber test` 서브커맨드로 둘지 `test` 모듈 함수로 둘지(4.1). 답: 본체는 `test.run`, 입구는 얇은 `cyber test`(2027-01-01 사용자).
 5. `archive` · `xml` · `markdown` · S3를 std에 둘지 공식 패키지(URL import)로 뺄지(4.2 · 4.8 · 4.9 · 5절).
 6. 3단계 항목: `Bun.$`, 단일 실행 파일, `sqlite` + DB 트레이트, 권한 플래그, `secrets`.
@@ -276,7 +276,7 @@
 - [x] 4.1 테스트 러너 + `diff` + `bench`(2027-01-01, `project_std_diff.md` · `project_test_runner.md`)
 - [ ] 4.2 `archive`(결정 대기)
 - [x] 4.3 `cron`(2027-01-01, 파싱 · `next` · `wait`, `project_std_cron.md`. OS 등록은 셋째 단계로 남김)
-- [ ] 4.4 `crypto` 확장
+- [x] 4.4 `crypto` 확장(2027-01-01, 새 모듈, `project_std_crypto.md`. 비밀번호로 키 만들기는 남김)
 - [ ] 4.5 DNS 질의
 - [ ] 4.6 WebSocket 클라이언트
 - [ ] 4.7 PTY

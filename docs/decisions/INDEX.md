@@ -244,3 +244,4 @@
 - [dyn_send](project_dyn_send.md) — 트레이트 객체 `^Dyn[T]` 전송: 타입으로 찾는 `@sendObject[S]` hook, 보낼 수 없는 S는 런타임 panic
 - [closure_send](project_closure_send.md) — 클로저 `Func[...]` 전송: 새 함수 객체, 캡처 칸은 칸 객체의 type id로 찾는 `@sendObject` hook, 전송 표로 공유 보존
 - [vector_send](project_vector_send.md) — 벡터 `[N]T` · `[..N]T` 전송: 원소별 `@send`, 부분 벡터는 길이까지, 크기 0 벡터 `@copy` 수정
+- [std_crypto](project_std_crypto.md) — 새 모듈 `crypto`: 무작위 nonce `seal` · `open`, Ed25519 · P-256, argon2id 기본 비밀번호 해시와 비용 한도, hkdf

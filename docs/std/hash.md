@@ -1,7 +1,7 @@
 # hash
 
 Computes cryptographic hashes and HMAC: the checksum of a download, the key of a cache, the signature of a webhook.
-It does not hash passwords.
+To store a password, use [crypto](crypto.md).
 
 ```cy
 use hash
@@ -54,8 +54,8 @@ test.assert(!d.matches(d.hex() + '  app.tar.gz'))
 `hmac` takes a `str` key as its bytes. When a service gives the key as hex or base64, decode it first with
 [encoding](encoding.md). `hmac(.blake3, ...)` panics.
 
-`md5` and `sha1` are broken for signatures and passwords. Use them only to match checksums that others publish. No
-function here is right for passwords, which need a slow one.
+`md5` and `sha1` are broken for signatures and passwords. Use them only to match checksums that others publish. To store a
+password, use `crypto.password_hash`.
 
 A `Digest` cannot be a `Map` key or a `Set` value. Use `d.hex()`.
 

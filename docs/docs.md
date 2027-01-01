@@ -9036,6 +9036,7 @@ fn (&Box[]) dup() -> T:
   * [HTTP server.](#http-server)
   * [Base64 and hex.](#base64-and-hex)
   * [Hashes.](#hashes)
+  * [Encryption and passwords.](#encryption-and-passwords)
   * [URLs.](#urls)
   * [JSON and TOON.](#json-and-toon)
   * [CSV.](#csv)
@@ -10419,12 +10420,48 @@ fn verified(secret str, body str, signature str) -> bool:
 ```
 `hmac` with `.blake3` panics: BLAKE3 has a keyed mode of its own.
 
-`hash.pbkdf2(alg, password, salt, rounds, length)` derives a key of `length` bytes by PBKDF2 (RFC 8018) with HMAC over `alg`. It is the key of a SCRAM login, such as the one of PostgreSQL, and it can store a password when nothing slower is at hand: OWASP suggests 600000 rounds of `.sha256`. The password and the salt are `str` or bytes. Check a login against a stored key with `matches` or `hash.equal`:
+`hash.pbkdf2(alg, password, salt, rounds, length)` derives a key of `length` bytes by PBKDF2 (RFC 8018) with HMAC over `alg`. It is the key of a SCRAM login, such as the one of PostgreSQL, and it can store a password where a system needs PBKDF2: OWASP suggests 600000 rounds of `.sha256`. The password and the salt are `str` or bytes. Check a login against a stored key with `matches` or `hash.equal`:
 ```cy
 key := hash.pbkdf2(.sha256, password, salt, 600000, 32)
 ok := key.matches(stored_hex)          -- or hash.equal(key.bytes, stored_bytes)
 ```
-`pbkdf2` panics with `.blake3`, and with a count of rounds or a length outside 1 to 4294967295. The module has no Argon2 or scrypt.
+`pbkdf2` panics with `.blake3`, and with a count of rounds or a length outside 1 to 4294967295. For a password to store, prefer `crypto.password_hash`, which uses argon2id (see the next section).
+
+### Encryption and passwords.
+The `crypto` module holds what keeps a secret: encryption, signatures, password hashes and key derivation. Checksums, HMAC and PBKDF2 stay in `hash`. The kernels are those of Zig's `std.crypto`.
+
+`crypto.seal(key, plain)` encrypts and authenticates a `str` or bytes with XChaCha20-Poly1305 and a random nonce of 24 bytes, and returns the nonce, the ciphertext and a tag of 16 bytes. `crypto.open(key, sealed)` checks and decrypts it. It gives `error.Auth` when the value was changed, was sealed with another key or is too short. A key is 32 bytes; `crypto.new_key()` makes one from the secure source of the system:
+```cy
+use crypto
+
+key := crypto.new_key()
+sealed := crypto.seal(key, 'card 4111')
+print(str(crypto.open(key, sealed)!))    --> card 4111
+```
+A third argument is associated data: it is authenticated but not encrypted, and `open` needs the same one. Give it the context of the value, such as the id of the row that holds it, so that a sealed value copied to another row does not open:
+```cy
+key := crypto.new_key()
+sealed := crypto.seal(key, 'card 4111', 'user:42')
+plain := crypto.open(key, sealed, 'user:42')!
+```
+`crypto.seal(cipher, key, plain, ad)` and `crypto.open(cipher, key, sealed, ad)` take a `crypto.Cipher`: `.xchacha20_poly1305`, `.chacha20_poly1305` or `.aes256_gcm`. The last two have nonces of 12 bytes, for which random nonces may repeat after about 4 billion values with one key. `crypto.encrypt(cipher, key, nonce, plain, ad)` and `crypto.decrypt` take a nonce from the caller, for a protocol that fixes it. A nonce must never repeat with the same key. A key or a nonce of the wrong length panics.
+
+`crypto.password_hash(password)` hashes a password for storage with argon2id, the choice of OWASP, and a random salt. The result is a PHC string that holds the algorithm, the costs, the salt and the hash. `crypto.password_verify(stored, password)` checks a login against it and compares in constant time:
+```cy
+stored := crypto.password_hash('hunter2')
+print(stored.starts_with('$argon2id$v=19$m=19456,t=2,p=1$'))   --> true
+print(crypto.password_verify(stored, 'hunter2')!)             --> true
+print(crypto.password_verify(stored, 'hunter3')!)             --> false
+```
+A `crypto.PasswordOptions` changes the costs or the algorithm: `{memory: 65536, passes: 3}` for argon2id, `{alg: .bcrypt, rounds_log: 12}` or `{alg: .scrypt, ln: 17, r: 8}`. bcrypt reads only 72 bytes of a password, so a longer password panics. `password_verify` also reads the strings of other systems: argon2id, argon2i and argon2d of version 19, bcrypt (`$2a$`, `$2b$`, `$2y$`) and scrypt in PHC form. It gives `error.Format` for a string it cannot read and for one that asks for more than 1 GiB of memory or for costs above the limits of `PasswordOptions`, so a stored string cannot make a login take more than a few seconds. The stored string is the first argument, as in Go's `bcrypt.CompareHashAndPassword`.
+
+`crypto.generate(alg)` makes a `crypto.KeyPair` for `.ed25519` or `.ecdsa_p256` (ECDSA with SHA-256, the `ES256` of JWT). `pair.sign(msg)` returns a signature of 64 bytes, and `crypto.verify(alg, public, msg, sig)` checks one. `pair.secret` is 32 bytes to keep; `crypto.key_pair(alg, secret)!` makes the pair again. The public key is 32 bytes for Ed25519 and 65 bytes of uncompressed SEC1 for ECDSA, and an ECDSA signature is `r` and then `s` with the low `s`, as JWS writes it. Others can turn an ECDSA signature into another valid one, so do not use the bytes of a signature as an id:
+```cy
+pair := crypto.generate(.ed25519)
+sig := pair.sign('release 1.2')
+print(crypto.verify(.ed25519, pair.public, 'release 1.2', sig))   --> true
+```
+`crypto.hkdf(alg, ikm, salt, info, length)` derives keys from a key by HKDF (RFC 5869) over `.sha256`, `.sha384` or `.sha512`. `info` names what a key is for, so one master key gives a different key for each use. It is not for passwords, and the module has no function yet that turns a password into a key for `seal`.
 
 ### URLs.
 The `url` module reads a URL of RFC 3986 into a `url.Url` and writes one back, as Python's `urllib.parse`, Go's `net/url` and JavaScript's `URL`. The parts keep the percent-encoding of the text, and a part that is not there is `none`. So `text()` (and `print`) gives the same text back:

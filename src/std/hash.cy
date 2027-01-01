@@ -16,7 +16,7 @@ use os
 --| ```
 --| The functions take a `str` or bytes (`[]byte`, `[&]byte`) and return a `Digest`. Its `hex()` and `print` are
 --| lower-case hex, and its `bytes` are the raw value. MD5 and SHA-1 are broken for signatures and passwords. Use them
---| only to match checksums that others publish. This module does not hash passwords. It is like Python's `hashlib` and
+--| only to match checksums that others publish. To store a password, use `crypto.password_hash`. It is like Python's `hashlib` and
 --| `hmac`, Go's `crypto/sha256` and `crypto/hmac`, and Node's `crypto.createHash`.
 
 --| The hash functions. `.sha256` is the usual choice, `.blake3` the fastest.
@@ -201,8 +201,8 @@ fn hmac(alg Algorithm, key [&const]byte, msg [&const]byte) -> Digest:
     return Digest{bytes: out}
 
 --| A key of `length` bytes derived from `password` and `salt` by PBKDF2 (RFC 8018) with HMAC over `alg`, repeated
---| `rounds` times. It is the key of SCRAM logins and of stored passwords. More rounds make guessing slower: OWASP
---| suggests 600000 with `.sha256` for stored passwords. Compare the key of a login with `matches`. It is like Python's
+--| `rounds` times. It is the key of SCRAM logins and of systems that store passwords with it. More rounds make guessing
+--| slower: OWASP suggests 600000 with `.sha256`. A new store of passwords should use `crypto.password_hash`. Compare the key of a login with `matches`. It is like Python's
 --| `hashlib.pbkdf2_hmac`, Go's `pbkdf2.Key` and Node's `crypto.pbkdf2Sync`.
 --|
 --| print(hash.pbkdf2(.sha256, 'password', 'salt', 1, 32).hex())

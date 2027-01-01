@@ -48,6 +48,7 @@ prints every signature.
 | [encoding](encoding.md) | Base64, hex and HTML escapes. |
 | [mime](mime.md) | Media types of files by their extension. |
 | [hash](hash.md) | Digests, HMAC and checksums. |
+| [crypto](crypto.md) | Encryption, signatures, password hashes and HKDF. |
 | [semver](semver.md) | Semantic versions and npm version ranges. |
 | [diff](diff.md) | Differences of texts and lists, unified patches. |
 

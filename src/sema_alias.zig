@@ -642,8 +642,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (ex and !args_checked) try checkSliceElemWrite(c, place, null, node);
             if (!from_ptr) try markPlacesUnder(c, place, node, key, i == scope_idx);
             try markArg(c, .{ .place = place, .ex = ex, .node = node }, node, key, i == scope_idx);
-            // A place read through what a `scope` call returned (`h(&t.fm().*)`).
-            if (!from_ptr and i != scope_idx and place.code == .deref) try markScopeResultLists(c, place.cast(.deref).expr, ex, node, key);
+            // A place read through what a `scope` call returned (`h(&t.fm().*)`, `h(&t.fit().ns[0])`, N-346).
+            if (!from_ptr and i != scope_idx) try markScopeResultLists(c, place, null, node, key);
             if (!ex and !from_ptr and (try sliceOfPlace(c, place)) != null) try slice_args.append(c.alloc, .{ .place = place, .node = node, .idx = i });
         } else {
             // The builtin runs with its other arguments after the check, so only the marks on the way to the place
@@ -1633,7 +1633,7 @@ fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, val: *ir.Expr, node: *ast.Node
         }
     }
     // As the `scope` argument of the call, what keeps the result of that call checks it (`s := spanit(h.e0())`).
-    if (!scope_arg) try markScopeResultLists(c, val, rec.ex, node, key);
+    if (!scope_arg) try markScopeResultLists(c, val, rec.place, node, key);
 }
 
 /// Marks the buffers of the lists that the result of the `scope` call `val` borrows into (`h(1, t.fm())` of
@@ -1641,24 +1641,40 @@ fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, val: *ir.Expr, node: *ast.Node
 /// copy of a list could otherwise free the element while the call runs (N-241). A span of the elements of a list leaves
 /// that list alone, since the callee can write the elements through it (`ini(cs[1..])`), and marks the lists around it
 /// (`hs(t.fs())` of `self.rows[0].span()`).
-fn markScopeResultLists(c: *cy.Chunk, val: *ir.Expr, ex: bool, node: *ast.Node, key: usize) !void {
-    if (val.code != .call and val.code != .call_trait) return;
-    if (scopeCalleeOf(c, val) == null) return;
-    const span = val.type.isInstanceOf(c.sema.span_tmpl) or val.type.isInstanceOf(c.sema.const_span_tmpl);
-    if (!span and !isBorrowType(val.type)) return;
+/// The marks are shared: they keep the buffers from being freed, and an exclusive mark of the same buffer would conflict
+/// with the marks of the argument itself (`rename(cell(&&zs[1], 0))`). `marked` is the place that the caller marked
+/// already (`ScopeReceiver.place`).
+fn markScopeResultLists(c: *cy.Chunk, val_: *ir.Expr, marked: ?*ir.Expr, node: *ast.Node, key: usize) !void {
+    var val = val_;
+    // A builtin on what the call returned (`hsp(t.fit().ns.span())`), or a place under it (`h(&t.fit().ns[0])`,
+    // N-346): the call. Its result is not the value itself then.
+    var is_result = true;
+    if ((val.code != .call and val.code != .call_trait) or scopeCalleeOf(c, val) == null) {
+        const under = if (val.code == .call) scopeArgOf(val) orelse val else val;
+        val = tempCallUnder(c, under) orelse return;
+        if (scopeCalleeOf(c, val) == null) return;
+        is_result = false;
+    }
+    const span = is_result and (val.type.isInstanceOf(c.sema.span_tmpl) or val.type.isInstanceOf(c.sema.const_span_tmpl));
+    if (!span and !isBorrowType(val.type) and !val.type.isInstanceOf(c.sema.span_tmpl) and !val.type.isInstanceOf(c.sema.const_span_tmpl)) return;
     var slices: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer slices.deinit(c.alloc);
     try collectSlicePlaces(c, val, &slices);
     for (slices.items) |sp| {
         var cur = sp.place;
-        // A span of the elements of the list itself, not of a list inside its elements.
-        const own_elems = span and sp.place.type.isInstanceOf(c.sema.slice_tmpl) and elemType(sp.place).id() == elemType(val).id();
+        // A span of the elements of the list itself, not of a list inside its elements. Where an element can hold a list
+        // of the same type (`type N: kids []N`, `self.kids[0].kids.span()`), the two are not told apart, and the list
+        // is marked (N-344).
+        const own_elems = span and sp.place.type.isInstanceOf(c.sema.slice_tmpl) and elemType(sp.place).id() == elemType(val).id() and
+            !holdsListOf(c, elemType(sp.place), elemType(sp.place), 0);
         var elems = sp.elems and !own_elems;
         while (if (elems) cur else try sliceOfPlace(c, cur)) |slice| {
             elems = false;
             cur = slice;
-            if (!slicePath(c, slice, null) or !liveSlicePath(c, slice)) continue;
-            const id = try markSliceBuffer(c, slice, ex, false, false, node, .initTemp());
+            // The hidden locals of the statement (`_ref` of `h(1, gp.fm())`, N-347) live while the call runs.
+            if (!slicePath(c, slice, null)) continue;
+            if (marked) |m| if (samePath(slice, m)) continue;
+            const id = try markSliceBuffer(c, slice, false, false, false, node, .initTemp());
             if (id != cy.NullId) try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
         }
     }
@@ -6142,9 +6158,11 @@ fn liveSlicePath(c: *cy.Chunk, expr: *ir.Expr) bool {
 }
 
 /// Whether the path `expr` starts at the hidden copy of a reference that a global holds (`fstp(G)` for `G ^P`,
-/// `sema_borrow.holdRefTarget`). The copy ends with the statement, so the path cannot be read again after it.
+/// `fstp(G.?)` for `G ?^P`, `fstp(G.r)` of a field, `sema_borrow.holdRefTarget`). The copy ends with the statement, so
+/// the path cannot be read again after it.
 fn globalRefCopyRoot(c: *cy.Chunk, expr: *ir.Expr) bool {
     var cur = expr;
+    var hidden = false;
     var n: usize = 0;
     while (n < 64) : (n += 1) {
         switch (cur.code) {
@@ -6164,10 +6182,11 @@ fn globalRefCopyRoot(c: *cy.Chunk, expr: *ir.Expr) bool {
                 const id = liveLocalOfIr(c, cur.cast(.local).id) orelse return false;
                 const local = c.varStack.items[id];
                 if (!local.inner.local.hidden) return false;
+                hidden = true;
                 cur = local.inner.local.declIrStart.cast(.declare_local).init orelse return false;
             },
             .retain => cur = cur.cast(.retain).expr,
-            .global => return cur.type.isRefPointer(),
+            .global => return hidden,
             else => return false,
         }
     }
@@ -7442,6 +7461,51 @@ fn inVector(c: *cy.Chunk, list: *ir.Expr) !bool {
         }
     }
     return false;
+}
+
+/// Whether a value of type `t` can hold a list or a span of `elem_t` (`N` of `type N: kids []N` for `N`).
+fn holdsListOf(c: *cy.Chunk, t: *cy.Type, elem_t: *cy.Type, depth: usize) bool {
+    if (t.id() == bt.Str) return false;
+    switch (t.kind()) {
+        .ref_trait, .borrow_trait, .dyn_trait => return true,
+        else => {},
+    }
+    if (depth > 8) return true;
+    if (t.getRefLikeChild()) |child| {
+        if (isBorrowType(t) or t.isRefPointer()) return holdsListOf(c, child, elem_t, depth + 1);
+    }
+    if (t.isInstanceOf(c.sema.slice_tmpl) or t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl)) {
+        const inner = t.sym().instance.?.params[0].asPtr(*cy.Type);
+        if (inner.id() == elem_t.id()) return true;
+        return holdsListOf(c, inner, elem_t, depth + 1);
+    }
+    switch (t.kind()) {
+        .option => return holdsListOf(c, t.cast(.option).child_t, elem_t, depth + 1),
+        .vector => return holdsListOf(c, t.cast(.vector).elem_t, elem_t, depth + 1),
+        .partial_vector => return holdsListOf(c, t.cast(.partial_vector).elem_t, elem_t, depth + 1),
+        .struct_t => {
+            if (t.fields()) |fields| {
+                for (fields) |f| {
+                    if (!f.type.isManaged() and !f.type.info.borrow_only) continue;
+                    if (holdsListOf(c, f.type, elem_t, depth + 1)) return true;
+                }
+            } else if (t.isManaged()) return true;
+            if (t.sym().instance) |inst| {
+                for (inst.params, inst.param_types) |param, kind_t| {
+                    if (kind_t.id() != bt.Type) continue;
+                    if (holdsListOf(c, param.asPtr(*cy.Type), elem_t, depth + 1)) return true;
+                }
+            }
+            return false;
+        },
+        .choice => {
+            for (t.cast(.choice).cases()) |case| {
+                if (holdsListOf(c, case.payload_t, elem_t, depth + 1)) return true;
+            }
+            return false;
+        },
+        else => return t.isManaged(),
+    }
 }
 
 /// Whether a value of type `t` can hold, inside an element of a list, a list whose elements own memory and can hold a

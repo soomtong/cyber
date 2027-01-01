@@ -2072,8 +2072,10 @@ for a slice whose elements are managed. The cases are:
   inner block assigns (`if c: best = &xs[i][0]`) and a copy of such a variable (`other := best`).
 - A `for xs |x|` or `for xs |&x|` loop runs.
 - A call runs that got a borrow into an element as an argument (`go(&xs[0][0], xs)`). This includes a borrow that a
-  `scope` call returns and that is passed on as it is (`h(1, t.fm())`, `h(&t.fm().*)`, a span `hs(t.fs())` of
-  `self.rows[0].span()`). A span of the list's own elements still lets the callee write them (`hw(t.fs())`).
+  `scope` call returns and that is passed on as it is (`h(1, t.fm())`, an exclusive `&&int`, `h(1, gp.fm())` of a
+  global reference), a place or a span under it (`h(&t.fm().*)`, `h(&t.fit().ns[0])`, `hsp(t.fit().ns.span())`), and
+  a span `hs(t.fs())` of `self.rows[0].span()`. A span of the list's own elements still lets the callee write them
+  (`hw(t.fs())`).
 
 Writing an element of a slice that sees marked elements then panics (`ys[0] = v` of `ys := xs`, `v[0] = v` of
 `v := xs[0..1]`, `es[0] = v` in a function that got `xs`). So does a write into a slice that a call or a map returns
@@ -2104,8 +2106,8 @@ does not borrow itself (a local borrow `r`, a call, the option or the default sp
 elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.
 So is a list that a `scope` call returns (`v := &firstl(&ys)[0].ns[0]` is the error '... borrows into the elements of a
 list that cannot be found again after the statement, ...'), while `r := firstl(&ys)` and then `v := &r[0].ns[0]` is
-checked. So is a list behind a reference that a global holds, lent to a `scope` call (`r := fstp(gp)` or `fstp(&gp.*)`
-of `gp ^P`, where `fstp` returns `&t.rows[0][1]`): the call holds a copy of the reference that ends with the statement.
+checked. So is a list behind a reference that a global holds, lent to a `scope` call (`r := fstp(gp)`, `fstp(&gp.*)`,
+`fstp(gq.?)` of `gq ?^P` or `fstp(gh.r)` of a field, for `gp ^P`, where `fstp` returns `&t.rows[0][1]`): the call holds a copy of the reference that ends with the statement.
 Keep the reference in a local first (`q := gp`, then `r := fstp(q)`). A call marks only the outer lists that its `scope` argument lends, so a local or a loop cannot keep what a
 `scope` function returns from a list inside an element of such a list (`fn (scope &H) fst() -> scope &It: return
 &self.es[0].items[0]`, `a[0].kids.span()`, a list in a vector field `&self.vs[0][0]`): `v := h.fst()` is the error

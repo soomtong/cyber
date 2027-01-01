@@ -433,8 +433,9 @@ fn windowsInfo(alloc: std.mem.Allocator, op: Op, path: []const u8, out: []i64) !
             if (!win.GetDiskFreeSpaceExW(wpath.ptr, &avail, &total, &free).toBool()) {
                 const code = win.GetLastError();
                 // ERROR_DIRECTORY: it takes only a directory, so ask for the one that holds the file, as CPython's
-                // `shutil.disk_usage` does.
-                if (code != 267) return code;
+                // `shutil.disk_usage` does. A path that ends with a separator names a directory, so a file there is
+                // `NotADirectory`, as on POSIX.
+                if (code != 267 or (path.len > 0 and std.fs.path.isSep(path[path.len - 1]))) return code;
                 const dir = std.fs.path.dirnameWindows(path) orelse ".";
                 const wdir = std.unicode.wtf8ToWtf16LeAllocZ(alloc, dir) catch |err| switch (err) {
                     error.OutOfMemory => return err,

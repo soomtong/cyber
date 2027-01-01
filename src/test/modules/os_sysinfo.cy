@@ -27,6 +27,22 @@ fn missing() -> os.Error:
 
 t.eq(error.NotFound, missing())
 
+-- A file on the way is `NotADirectory`, but Windows tells only that the path is not found.
+fn under_file() -> os.Error:
+    _ = os.disk_usage('src/test/modules/os_sysinfo.cy/x') !else |e|:
+        return e
+    panic('expected an error')
+
+t.eq(if (meta.system() == .windows) error.NotFound else error.NotADirectory, under_file())
+
+-- A file with a separator at the end is not taken as a directory, on every system.
+fn file_as_dir() -> os.Error:
+    _ = os.disk_usage('src/test/modules/os_sysinfo.cy/') !else |e|:
+        return e
+    panic('expected an error')
+
+t.eq(error.NotADirectory, file_as_dir())
+
 -- Windows has no load average and no user ids.
 fn check_load_and_ids():
     #if meta.system() == .windows:

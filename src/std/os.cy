@@ -1565,7 +1565,9 @@ type DiskUsage:
 --| Returns an error in these cases:
 --| - `error.NotFound` when `path` does not exist
 --| - `error.PermissionDenied` when a directory on the way may not be searched
---| - `error.NotADirectory` when a part of `path` before the end is a file
+--| - `error.NotADirectory` when a part of `path` before the end is a file. Windows does not tell this from a path that
+--|   does not exist, and gives `error.NotFound`, as `read_file` and `read_dir` do there. A file with a separator at
+--|   the end, as `a.txt/`, is `error.NotADirectory` on every system.
 --| - `error.InvalidArgument` when `path` has a NUL byte
 fn disk_usage(path str) -> Error!DiskUsage:
     out := sys_info(3, path)!

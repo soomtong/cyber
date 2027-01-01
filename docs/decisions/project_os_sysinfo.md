@@ -36,7 +36,10 @@
 7. 리뷰에서 고친 것:
    - Windows의 `GetDiskFreeSpaceExW`는 디렉터리만 받는다. 파일이면(`ERROR_DIRECTORY`) 부모 디렉터리로 다시 묻는다
      (CPython `shutil.disk_usage`와 같다).
+     경로가 구분자로 끝나면(`file/`) 디렉터리를 가리키므로 다시 묻지 않고 POSIX처럼 `error.NotADirectory`다.
    - NUL이 든 경로는 잘리지 않고 `error.InvalidArgument`다.
+   - 경로 중간이 파일이면 POSIX는 `error.NotADirectory`다. Windows는 이를 `ERROR_PATH_NOT_FOUND`로만 알려 주어
+     `error.NotFound`다(같은 경로의 `read_file` · `read_dir`도 그렇다). 2027-01-01 Windows PC에서 확인했다.
    - `/proc`이 없는 Linux는 `NotFound`가 아니라 `error.Unsupported`다.
    - Linux `statfs` 구조체는 x86_64 · aarch64 · riscv64 · loongarch64의 것이라 그 밖의 아키텍처는 `Unsupported`다.
    - macOS 페이지 수에는 커널 페이지 크기(`host_page_size`)를 곱한다. Rosetta의 x86_64 프로세스도 16 KiB다.

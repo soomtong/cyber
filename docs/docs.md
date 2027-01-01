@@ -2106,8 +2106,10 @@ checked. A call marks only the outer lists that its `scope` argument lends, so a
 `scope` function returns from a list inside an element of such a list (`fn (scope &H) fst() -> scope &It: return
 &self.es[0].items[0]`, `a[0].kids.span()`, a list in a vector field `&self.vs[0][0]`): `v := h.fst()` is the error
 '`h.fst()` can borrow into a list inside an element of a list or a vector that `fst` is lent, which the call does not
-mark, ...'. So is a loop or a `switch` over the result (`for h.fst().ns |&v|`, `switch h.fst():`), also one that goes
-over a returned span by value. The function's `return` decides it, also
+mark, ...'. So is a loop or a `switch` over the result (`for h.fst().ns |&v|`, `switch h.fst():`). A loop over a span
+that the call returns marks the buffer that the span points into, so it is refused only when the owner of that buffer
+is inside an element too (`self.es[0].items[0].ns.span()`, not `self.rows[0].span()`). A `str` in the argument holds no
+such list, and a trait method follows every type that implements it. The function's `return` decides it, also
 through another `scope` call that it returns. A call whose result is not kept (`print(h.fst().ns[0])`) is fine, and
 `its := h.es[0].items` then `v := &its[0]` is checked.
 Writing another element of the copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when

@@ -3212,7 +3212,18 @@ fn literalLeaves(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.
 /// - A `scope` call (`h.xs.span()`, `h.*.firstm()`) is marked as the iterable of a loop (`markScopeCalls`). A call that
 ///   marks its receiver while the statement runs is not marked again: an exclusive receiver would meet its own mark.
 pub fn markLiteralBorrows(c: *cy.Chunk, expr: *ir.Expr, evaluated: bool) !void {
-    if (!evaluated) try noteIterKeeps(c, expr, 0);
+    if (!evaluated) {
+        // A loop over the span that a call returns marks the buffer that it points into (`markLoopSlice`, N-327), so
+        // only the owner of that buffer has to be marked (`ScopeKeep.exact_span`).
+        var top = expr;
+        while (top.code == .lift) top = top.cast(.lift).child;
+        if ((top.code == .call or top.code == .call_trait) and isMarkedSpan(c, top.type)) {
+            try noteScopeKeep(c, top, true);
+            if (scopeArgOf(top)) |arg| {
+                if (arg.type.info.borrow_only or isBorrowType(arg.type)) try noteIterKeeps(c, arg, 1);
+            }
+        } else try noteIterKeeps(c, expr, 0);
+    }
     const root = literalRoot(c, expr) orelse return;
     var leaves: std.ArrayListUnmanaged(*ir.Expr) = .empty;
     defer leaves.deinit(c.alloc);
@@ -6827,17 +6838,18 @@ fn noteScopeKeep(c: *cy.Chunk, call: *ir.Expr, exact_span: bool) !void {
 }
 
 /// `Func.scope_inner`, or with `deep` `Func.scope_inner_deep`, of what a call of `callee` runs: of any implementation
-/// for a method of a trait.
-fn calleeInner(callee: ScopeCallee, deep: bool) bool {
+/// for a method of a trait. The implementations are those that the types declare with `with`, since
+/// `GenericTrait.zimpls` holds only the types that a check asked about (N-331).
+fn calleeInner(compiler: *cy.Compiler, callee: ScopeCallee, deep: bool) bool {
     switch (callee) {
         .func => |f| return if (deep) f.scope_inner_deep else f.scope_inner,
         .trait => |tr| {
-            const members = tr.trait.members();
-            if (tr.idx >= members.len) return false;
-            var it = tr.trait.zimpls().keyIterator();
-            while (it.next()) |t| {
-                const f = t.*.get_trait_method_impl(members[tr.idx]) orelse continue;
-                if (if (deep) f.scope_inner_deep else f.scope_inner) return true;
+            for (compiler.sema.types.items) |t| {
+                for (t.impls()) |impl| {
+                    if (impl.trait != tr.trait or tr.idx >= impl.funcs.len) continue;
+                    const f = impl.funcs[tr.idx];
+                    if (if (deep) f.scope_inner_deep else f.scope_inner) return true;
+                }
             }
             return false;
         },
@@ -6852,19 +6864,19 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
     while (changed) {
         changed = false;
         for (compiler.scope_edges.items) |e| {
-            if (!e.from.scope_inner and calleeInner(e.to, false)) {
+            if (!e.from.scope_inner and calleeInner(compiler, e.to, false)) {
                 e.from.scope_inner = true;
                 changed = true;
             }
             // A borrow into the memory of an element of an unmarked list: the owner of what `from` returns is that list.
-            if (!e.from.scope_inner_deep and calleeInner(e.to, !e.through)) {
+            if (!e.from.scope_inner_deep and calleeInner(compiler, e.to, !e.through)) {
                 e.from.scope_inner_deep = true;
                 changed = true;
             }
         }
     }
     for (compiler.scope_keeps.items) |k| {
-        if (!calleeInner(k.callee, k.exact_span)) continue;
+        if (!calleeInner(compiler, k.callee, k.exact_span)) continue;
         const c = k.chunk;
         const name = switch (k.callee) {
             .func => |f| f.name(),
@@ -7135,6 +7147,13 @@ fn inVector(c: *cy.Chunk, list: *ir.Expr) !bool {
 /// Whether a value of type `t` can hold, inside an element of a list, a list whose elements own memory and can hold a
 /// `target_t` (`[][]It`, `[]E` with `E{items []It}`, a recursive `Tree{kids []Tree}`).
 fn typeInner(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, in_elem: bool, depth: usize) bool {
+    // The bytes of a `str` are no list of managed elements (N-333).
+    if (t.id() == bt.Str) return false;
+    // A trait object can be any type that implements it (N-331).
+    switch (t.kind()) {
+        .ref_trait, .borrow_trait, .dyn_trait => return true,
+        else => {},
+    }
     if (depth > 8) return true;
     if (t.getRefLikeChild()) |child| {
         if (isBorrowType(t) or t.isRefPointer()) return typeInner(c, child, target_t, in_elem, depth + 1);

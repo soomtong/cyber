@@ -27,7 +27,10 @@ rows [][]It}`)나 재귀 타입을 구별하지 못한다.
   리스트 원소 안에 대상을 가질 수 있는 관리 원소의 리스트가 있으면 참). 보수적이다.
 - core의 함수(`span()`, `first()`)는 인자 자체의 일부를 돌려주므로 요약하지 않는다. 인자가 그것을 보여 준다.
 - 호출 쪽: 지역 변수(`holdSliceBuffers`)나 루프 · `switch`(`markLiteralBorrows`의 `noteIterKeeps`, N-332: 대상에서
-  필드 · 역참조 · builtin 수신자 · `scope` 인자 · 숨은 리터럴 지역 변수를 따라 내려간다)가 `scope` 호출의 결과를 잡으면 기록한다
+  필드 · 역참조 · builtin 수신자 · `scope` 인자 · 숨은 리터럴 지역 변수를 따라 내려간다. span을 돌려주는 호출을 도는
+  루프는 버퍼를 표시하므로 `exact_span`)가 `scope` 호출의 결과를 잡으면 기록한다. trait 메서드는 타입들이 `with`로
+  선언한 구현(`Type.impls`)을 모두 본다(N-331, `zimpls`는 질의 캐시일 뿐이다). 타입 규칙은 `str`을 잎으로, trait
+  객체를 참으로 본다(N-333, N-331)
   (`Compiler.scope_keeps`). `return`은 요약으로 전하므로 기록하지 않는다. `semaReachedFuncs` 뒤
   `checkScopeKeeps`가 고정점을 계산하고, 참인 함수의 결과를 잡은 곳을 오류로 한다: '`{}` can borrow into a list inside
   an element of a list or a vector that `{}` is lent, which the call does not mark, so the borrow cannot be checked while a local or

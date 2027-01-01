@@ -2070,7 +2070,8 @@ For the runtime check, the elements that a slice sees are marked while a borrow 
 for a slice whose elements are managed. The cases are:
 - A variable keeps a borrow into the elements (`t := &xs[0][0]`). This includes a variable of an outer block that an
   inner block assigns (`if c: best = &xs[i][0]`) and a copy of such a variable (`other := best`).
-- A `for xs |x|` or `for xs |&x|` loop runs.
+- A `for xs |x|` or `for xs |&x|` loop runs. A loop over a list in what a `scope` call returns (`for g0(&g).ns |&x|`,
+  `for b.fst().ns |&x|`) holds the lists that the call is lent.
 - A call runs that got a borrow into an element as an argument (`go(&xs[0][0], xs)`). This includes a borrow that a
   `scope` call returns and that is passed on as it is (`h(1, t.fm())`, an exclusive `&&int`, `h(1, gp.fm())` of a
   global reference), a place or a span under it (`h(&t.fm().*)`, `h(&t.fit().ns[0])`, `hsp(t.fit().ns.span())`), and

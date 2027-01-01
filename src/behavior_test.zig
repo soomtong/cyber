@@ -1224,6 +1224,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_result_global_ref_arg_panic.cy");
     run.case("memory/borrow_scope_result_recursive_span_panic.cy");
     run.case("memory/borrow_scope_global_opt_ref_error.cy");
+    run.case("memory/loop_scope_call_elem_field_panic.cy");
+    run.case("memory/loop_scope_method_elem_field_panic.cy");
+    run.case("memory/borrow_dyn_scope_param_panic.cy");
+    run.case("memory/borrow_dyn_scope_arg_panic.cy");
     run.case("memory/borrow_trait_default_scope_branch_panic.cy");
     run.case("memory/borrow_trait_call_computed_index_panic.cy");
     run.case("memory/try_payload_arg_release.cy");

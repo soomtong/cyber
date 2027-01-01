@@ -1657,6 +1657,13 @@ fn markScopeResultLists(c: *cy.Chunk, val_: *ir.Expr, marked: ?*ir.Expr, node: *
     }
     const span = is_result and (val.type.isInstanceOf(c.sema.span_tmpl) or val.type.isInstanceOf(c.sema.const_span_tmpl));
     if (!span and !isBorrowType(val.type) and !val.type.isInstanceOf(c.sema.span_tmpl) and !val.type.isInstanceOf(c.sema.const_span_tmpl)) return;
+    try markCallLists(c, val, span, marked, node, key);
+}
+
+/// Marks with shared marks the buffers of the lists that the `scope` call `call` lends (`collectSlicePlaces`), skipping
+/// `marked`. With `span`, the value is the span that the call returns, and the list whose own elements it is of is left
+/// alone (`markScopeResultLists`). With `key`, the marks end with that call (`Chunk.call_marks`), else with the block.
+fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, node: *ast.Node, key: ?usize) !void {
     var slices: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer slices.deinit(c.alloc);
     try collectSlicePlaces(c, val, &slices);
@@ -1674,8 +1681,8 @@ fn markScopeResultLists(c: *cy.Chunk, val_: *ir.Expr, marked: ?*ir.Expr, node: *
             // The hidden locals of the statement (`_ref` of `h(1, gp.fm())`, N-347) live while the call runs.
             if (!slicePath(c, slice, null)) continue;
             if (marked) |m| if (samePath(slice, m)) continue;
-            const id = try markSliceBuffer(c, slice, false, false, false, node, .initTemp());
-            if (id != cy.NullId) try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+            const id = try markSliceBuffer(c, slice, false, false, false, node, if (key != null) .initTemp() else null);
+            if (id != cy.NullId) if (key) |k| try c.call_marks.append(c.alloc, .{ .key = k, .id = id });
         }
     }
 }
@@ -6568,6 +6575,13 @@ fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
         if (!slicePath(c, slice, null)) continue;
         _ = try markSliceBuffer(c, slice, false, false, false, node, null);
     }
+    // A list in what a `scope` call of the program returned (`for g0(&g).ns |&x|`, `for b.fst().ns |&x|`): the lists
+    // that the call lends, for the loop (N-337). A loop over the result itself marks them already (N-172).
+    if (c.alias_mark_sink == null) {
+        if (tempCallUnder(c, cur)) |call| {
+            if (scopeCalleeOf(c, call) != null and !isResultOf(c, cur, call)) try markCallLists(c, call, false, null, node, null);
+        }
+    }
     if (c.alias_mark_sink == null) {
         if (try borrowedSlot(c, cur, node)) |range| _ = try markRange(c, range, false, false, node, null);
     }
@@ -6836,7 +6850,15 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
         .field, .deref, .unwrap_nz, .case, .local => if (expr.type.info.borrow_only) {
             if (tempCallUnder(c, expr)) |call| try collectSlicePlaces(c, call, out);
         },
-        .call_trait => if (c.alias_note_keeps and expr.type.info.borrow_only) try noteScopeKeep(c, expr, isMarkedSpan(c, expr.type)),
+        .call_trait => {
+            if (c.alias_note_keeps and expr.type.info.borrow_only) try noteScopeKeep(c, expr, isMarkedSpan(c, expr.type));
+            // A `scope` parameter of the method other than the receiver (`d.it(&e)` of `fn it(scope e &E)`, N-339).
+            const call = expr.cast(.call_trait);
+            if (call.scope_idx != cy.NullU8 and call.scope_idx < call.nargs) {
+                try collectSlicePlaces(c, call.args[call.scope_idx], out);
+                try collectArgSlices(c, call.args[call.scope_idx], expr.type, out);
+            }
+        },
         .call => {
             // The receiver of a `scope` call (`xs[0].first()`), and a conversion to an option.
             const call = expr.cast(.call);
@@ -7415,6 +7437,23 @@ fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool, root_elem: bool) !Inne
     return res;
 }
 
+/// Whether `expr` is the value of the call `call` itself, also through a hidden local or a dereference.
+fn isResultOf(c: *cy.Chunk, expr: *ir.Expr, call: *ir.Expr) bool {
+    var cur = expr;
+    var n: usize = 0;
+    while (n < 16) : (n += 1) {
+        cur = substOrig(c, cur);
+        if (cur == call) return true;
+        switch (cur.code) {
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .local => cur = tempSrc(c, cur) orelse return false,
+            else => return false,
+        }
+    }
+    return false;
+}
+
 /// Whether `expr` is a span that a `scope` call of the program returned, also kept in a hidden local of the statement
 /// (`self.all()` of `&self.all()[0]`). A builtin call on such a result (`self.e0().items.span()`) is not.
 fn spanCallResult(c: *cy.Chunk, expr: *ir.Expr) bool {
@@ -7571,6 +7610,8 @@ fn collectArgSlices2(c: *cy.Chunk, arg_: *ir.Expr, ret_t: *cy.Type, out: *std.Ar
     var arg = copiedFrom(c, arg_);
     // A reference lent as a borrow of its target.
     if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) arg = arg.cast(.bitcast).expr;
+    // A borrow lent as a trait object (`viad(&b)` for `scope d &Dyn[Fst]`, N-339).
+    if (arg.code == .trait) arg = arg.cast(.trait).ref;
     const node = arg.node;
     if (arg.code == .init) {
         // For a literal given by value, follow the borrows in it.

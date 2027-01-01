@@ -992,6 +992,32 @@ const FuncInfo = packed struct {
     reached: bool = false,
 };
 
+/// What a `scope` function can return, as far as a call of it does not mark (`Func.scope`).
+pub const ScopeSummary = packed struct(u8) {
+    /// Whether this `scope` function can return a borrow into a list that is inside an element of a list of its `scope`
+    /// parameter, or into the memory of an element of such a list (`&self.es[0].items[0]`, `self.rows[0].span()`). A
+    /// call marks only the outer lists (N-325).
+    inner: bool = false,
+    /// Whether, further, the list that owns the buffer of such a list is not marked either (`self.a[0].b[0].span()`,
+    /// a list in a vector inside an element). A span kept as it is needs only that owner marked (N-329).
+    inner_deep: bool = false,
+    /// Whether it can return a borrow at or into an element of a list or a vector that a call lends it (`&self.es[0]`,
+    /// `self.es.span()`). A list further inside that result is then inside an element too (`&self.e0().items[0]`,
+    /// N-330).
+    elem: bool = false,
+    /// Whether it can return a borrow that it reads out of an option or a case payload of what a call lends it
+    /// (`return h.od` of `od ?&D`, `&self.q.?.n`). A call does not follow such a borrow to mark the lists behind it, since
+    /// for another case its pointer would be any bytes (N-365).
+    case_ref: bool = false,
+    /// Whether it can return a borrow into a list behind such a borrow (`&self.q.?.rows[0][1]`), which no call marks.
+    case_inner: bool = false,
+    /// Whether it can return a borrow into a list behind a borrow in the option or the case that is its `scope`
+    /// parameter itself (`&p.?.b.its[0]` of `scope p ?P2`). A call follows that payload only for a local or a literal
+    /// that it passes, not for a place (`d3(h.op)`).
+    case_param: bool = false,
+    _pad: u2 = 0,
+};
+
 pub const FuncConfig = struct {
     is_method: bool,
     extern_: bool,
@@ -1052,17 +1078,8 @@ pub const Func = struct {
     /// The globals and functions that the body uses. Null if it uses none (`global_init.zig`).
     deps: ?*cy.global_init.Deps = null,
 
-    /// Whether this `scope` function can return a borrow into a list that is inside an element of a list of its `scope`
-    /// parameter, or into the memory of an element of such a list (`&self.es[0].items[0]`, `self.rows[0].span()`). A
-    /// call marks only the outer lists (N-325).
-    scope_inner: bool = false,
-    /// Whether, further, the list that owns the buffer of such a list is not marked either (`self.a[0].b[0].span()`,
-    /// a list in a vector inside an element). A span kept as it is needs only that owner marked (N-329).
-    scope_inner_deep: bool = false,
-    /// Whether it can return a borrow at or into an element of a list or a vector that a call lends it (`&self.es[0]`,
-    /// `self.es.span()`). A list further inside that result is then inside an element too (`&self.e0().items[0]`,
-    /// N-330).
-    scope_elem: bool = false,
+    /// What this `scope` function can return, judged from its `return`s (`sema_alias.noteScopeReturn`).
+    scope: ScopeSummary = .{},
 
     pub fn destroy(self: *Func, alloc: std.mem.Allocator) void {
         if (self.deps) |deps| {

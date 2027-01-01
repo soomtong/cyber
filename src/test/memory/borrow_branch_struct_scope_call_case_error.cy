@@ -75,7 +75,7 @@ fn main():
     print(v.*)
 
 --cytest: error
---CompileError: `h` lends a borrow in an option or a case, which the call in a branch of `hod(&h) ?else &e` can return and the checks cannot follow, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.
+--CompileError: `hod(&h)` in a branch of `hod(&h) ?else &e` can return a borrow that its argument holds in an option or a case, which the checks cannot follow, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.
 --
 --@MainPath():71:14:
 --    v := &dd(hod(&h) ?else &e).ns[0]

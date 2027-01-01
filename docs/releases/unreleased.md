@@ -404,8 +404,17 @@
   둔다. 리터럴의 한 부분인 가지(`P2{a: &c, b: if (k == 0) &cl[0] else &e}`)도 검사하고, 값을 바로 만든 옵션
   (`?P2(P2{..})`, `none`)과 struct 빌림을 주는 `scope` 호출(`popt(&c, true) ?else &e`)은 닿는 리스트를 표시한다.
   호출 · 루프가 소비하는 꼴(`for d2(if ...).ns |n|`)은 실행 중에 표시하므로 오류가 아니다. 리터럴 부분인 리스트
-  가지(`PL{xs: if (k == 0) &c.its else &e.its}`)도 돈 갈래의 리스트를 표시하고, 인자의 옵션 · case에 든 빌림을
-  돌려줄 수 있는 가지 안 `scope` 호출(`hod(&h) ?else &e`)은 오류다.
+  가지(`PL{xs: if (k == 0) &c.its else &e.its}`)와 가지 값인 리터럴 안의 가지(`if (k == 0) P2{a: &e, b: if ...}
+  else ..`)도 돈 갈래의 자리를 표시한다. 인자의 옵션 · case에 든 빌림을 돌려주는 가지 안 `scope` 호출
+  (`hod(&h) ?else &e`의 `return h.od`)은 함수의 반환으로 판정해 오류다('`hod(&h)` in a branch of `...` can return a
+  borrow that its argument holds in an option or a case, ...').
+- `scope` 함수가 인자의 옵션 · case 필드에 든 빌림을 돌려주면(`fn hodd(scope h &HH) -> scope &D: return h.od.?`,
+  `od ?&D`) 그 빌림 너머의 리스트를 어느 호출도 표시하지 않아, 결과 안으로 빌린 지역(`v := &dd(hodd(&h)).ns[0]`,
+  `&self.q.?.rows[0][1]`를 돌려주는 `t.fst()`)이 사본의 원소 교체 뒤 해제된 메모리를 읽던 구멍을 막았다(N-365).
+  이제 '`dd(hodd(&h))` can borrow into a list behind a borrow that an option or a case holds in what it is lent, which
+  the call does not mark, ...' 컴파일 오류다. 옵션 매개변수 자신의 payload 안으로 빌리는 함수(`fn d3(scope p ?P2)`의
+  `&p.?.b.its[0]`)는 그 자리에서 만든 리터럴(`d3(?P2(P2{..}))`)만 받고, 필드나 지역의 옵션(`d3(h.op)`, `d3(op)`)은
+  같은 오류다. 그 빌림을 먼저 지역에 꺼낸다(`d := h.od.?`, 그다음 `&dd(d).ns[0]`).
 - 함수가 `scope` 인자 안의 빌림을 다른 빌림 인자 뒤에 저장하면(`fn sts(dst &&Bp, scope xs &[]It)`의 `dst.p =
   &xs[0].ns[0]`) 호출자가 `xs`로 넘긴 리스트를 표시하지 않아, 사본으로 원소를 바꾸면 `dst`가 해제된 메모리를 읽던
   구멍을 막았다. `dst` 뒤 지역이 쓰이는 동안 리스트를 표시한다. `dst`가 원소 안을 가리킬 수 없는 빌림만 담으면

@@ -2139,6 +2139,16 @@ of a list it lends, `return &self.all()[0]` of `self.es.span()`, is in that list
 in a local first (`e := h.e0()`). The function's `return` decides it, also
 through another `scope` call that it returns. A call whose result is not kept (`print(h.fst().ns[0])`) is fine, and
 `its := h.es[0].items` then `v := &its[0]` is checked.
+A call does not follow a borrow that its argument holds in an option or a case, since for another case that pointer
+would be any bytes. So a local cannot keep a borrow into a list behind such a borrow that a `scope` function returns
+(`fn hodd(scope h &HH) -> scope &D: return h.od.?` for `od ?&D`, then `v := &dd(hodd(&h)).ns[0]`, or a method that
+returns `&self.q.?.rows[0][1]`): it is the error '`dd(hodd(&h))` can borrow into a list behind a borrow that an option
+or a case holds in what it is lent, which the call does not mark, ...'. A function that borrows through the payload of
+its own option parameter (`fn d3(scope p ?P2) -> scope &It: return &p.?.b.its[0]`) takes an option literal made in the
+call (`d3(?P2(P2{a: &c, b: &c}))`), not one in a field or a local (`d3(h.op)`). Take the borrow out into a local first
+(`d := h.od.?`, then `v := &dd(d).ns[0]`). In a branch, a `scope` call that can return such a borrow
+(`hod(&h) ?else &e` of `return h.od`) is the error '`hod(&h)` in a branch of `hod(&h) ?else &e` can return a borrow
+that its argument holds in an option or a case, ...'.
 Writing another element of the copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when
 the method changes nothing that is managed. Resizing (a shared buffer is copied first, so `ys.clear()`, `ys.remove(0)`
 and `ys << v` leave the elements of `xs` alone) and replacing the whole variable (`xs = {...}`) free no element and

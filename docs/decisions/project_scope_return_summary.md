@@ -15,7 +15,7 @@ rows [][]It}`)나 재귀 타입을 구별하지 못한다.
 
 함수 쪽에서 반환값을 요약하고, 호출 쪽 판정은 모든 본문을 검사한 뒤로 미룬다.
 
-- `Func.scope_inner`: `scope` 함수의 `return`(`sema_borrow.checkReturnOwners`)에서 값이 맨 위가 아닌 리스트로 빌리는지
+- `Func.scope.inner`: `scope` 함수의 `return`(`sema_borrow.checkReturnOwners`)에서 값이 맨 위가 아닌 리스트로 빌리는지
   본다(`noteScopeReturn`). 자리까지 가는 길에 원소가 메모리를 가진 리스트가 다른 리스트의 원소 안에 있으면
   참이다(`innerChain`). 원소가 메모리를 갖지 않는 리스트(`ns []int`)의 칸이면 그 주인 리스트부터 본다.
 - 안쪽 리스트의 칸 자체를 돌려주는 경우(`&cs[0][0]`)도 참이다. 결과를 그대로 잡아도, 다음 문장이 그 지역 변수를 거쳐
@@ -54,8 +54,8 @@ span 값을 그대로 잡은 지역 변수는, 뒤 문장에서 그것을 거쳐
 그 리스트 자체는 표시되지 않아도 되고, 그 버퍼의 주인(리스트를 원소에 가진 리스트)만 표시되면 된다. 요약을 두 단계로
 나눈다.
 
-- `Func.scope_inner`: 표시가 필요한 리스트가 안쪽이다(앞 절).
-- `Func.scope_inner_deep`: 그 리스트의 주인까지 안쪽이다(`h.aa[0].bs[0].items.span()`, 원소 안의 벡터).
+- `Func.scope.inner`: 표시가 필요한 리스트가 안쪽이다(앞 절).
+- `Func.scope.inner_deep`: 그 리스트의 주인까지 안쪽이다(`h.aa[0].bs[0].items.span()`, 원소 안의 벡터).
 - span을 그대로 잡는 곳(`ScopeKeep.exact_span`)은 `scope_inner_deep`만 본다. 결과 안으로 빌리는 곳은 `scope_inner`를
   본다. 간선은 결과 안으로 빌리면(`through`) 부른 함수의 `scope_inner`를 `scope_inner_deep`으로 전한다.
 - 가지가 주는 span을 그대로 잡는 것도 같다. 모든 가지 값이 span이고 그 리스트를 가진 리스트가 다시 읽을 수 있는
@@ -67,7 +67,7 @@ span 값을 그대로 잡은 지역 변수는, 뒤 문장에서 그것을 거쳐
 `e0()`가 `&self.es[0]`를, `it0(e)`가 `&e.items[0]`을 돌려주면 둘 다 `scope_inner`가 거짓이지만, 합치면 `es[0].items`(안쪽
 리스트)에 닿는다. 요약에 단계를 하나 더한다.
 
-- `Func.scope_elem`: 빌려준 리스트의 원소 자리나 그 안을 돌려줄 수 있다(`&self.es[0]`, `self.es.span()`, 따라가지 못한
+- `Func.scope.elem`: 빌려준 리스트의 원소 자리나 그 안을 돌려줄 수 있다(`&self.es[0]`, `self.es.span()`, 따라가지 못한
   부분, 매개변수 재대입).
 - 간선과 keep은 호출 하나가 아니라 호출 사슬을 기록한다(`Compiler.scope_chain`, `appendChain`): 바깥 호출과, 그
   인자가 결과이거나 그 안의 자리인 호출들(`it0(id(self.e0()))`, `self.e0().sub()`). 사이의 builtin(`[0]`)은 결과 안의
@@ -79,6 +79,28 @@ span 값을 그대로 잡은 지역 변수는, 뒤 문장에서 그것을 거쳐
   표시되지 않는다고 보고 잰 단계(`innerChain`의 `root_elem`)를 `from`에 더한다.
 - 그대로 잡는 span(`spanit(h.e0())`)은 `deep`일 때만 오류다.
 - 벡터의 원소(`&self.vs[0]`)를 돌려주는 것도 `scope_elem`이다.
+
+## 옵션 · case 안의 빌림 (N-365, 2027-01-02)
+
+호출은 인자가 옵션 · case에 든 빌림을 따라가 표시하지 않는다(`collectHeldSlices`, 다른 갈래면 포인터가 쓰레기). 그래서
+함수가 그런 빌림을 돌려주면 그 너머 리스트는 어느 호출도 표시하지 않는다. 요약에 세 표지를 더한다(`Func.scope`는
+`ScopeSummary` packed struct가 됐다).
+
+- `case_ref`: 인자의 옵션 · case payload에서 읽은 빌림, 또는 그런 옵션 자체를 돌려줄 수 있다(`return h.od.?`,
+  `return h.od`). 매개변수 자신의 payload(`p.?`)는 호출자가 넘긴 것이라 세지 않는다.
+- `case_inner`: 그 빌림 너머의 리스트 안으로 빌려 돌려줄 수 있다(`&self.q.?.rows[0][1]`).
+- `case_param`: 옵션 매개변수 자신의 payload 너머 리스트로 빌린다(`&p.?.b.its[0]`). 호출자는 그 자리에서 만든
+  리터럴만 따라가므로, 사슬의 호출이 필드 · 지역의 옵션을 받으면(`ChainItem.case_place_arg`) 그 단계가
+  `case_inner`다.
+- 사슬은 안쪽 결과가 `case_ref`이고 바깥이 그 안을 빌리면(`elem`, `inner`, 결과 안의 자리) `case_inner`다
+  (`dd(hodd(&h))`). keep은 `case_inner`면 오류다.
+- 간선은 돌려주는 호출에 옵션에서 꺼낸 빌림이나 그런 옵션을 넘기면(`return dd(h.od.?)`, `return d3(h.op)`,
+  `ScopeEdge.arg_case`) 부른 함수를 `case_ref`로, 그 안으로 빌리면 `case_inner`로 한다. 자기 옵션 매개변수를 그대로
+  넘기면(`return d3(p)`, `ScopeEdge.arg_param`) `case_param`을 전한다.
+- 가지 안 `scope` 호출(`hod(&h) ?else &e`)은 `ScopeKeep.branch_call`로 기록해 `case_ref`면 오류다. 전에는 인자 타입에
+  옵션 빌림이 있으면 막았는데(af28345a), 함수가 그것을 돌려주지 않는 꼴(`getd(&h)`)까지 막아 요약으로 바꿨다.
+- 남은 것: 맵 값 안 리스트(N-240). 가지 없이 지역에 잡는 것은 요약으로 막지만, 갈래를 확인하며 따라가는 표시(옵션이
+  some일 때만 payload 너머를 표시)가 있으면 오류 대신 표시할 수 있다.
 
 ## 남은 것
 

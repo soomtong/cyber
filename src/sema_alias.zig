@@ -1837,17 +1837,15 @@ fn collectBranchArgSlices2(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: b
         const lit = literalPayload(c, b.expr);
         const held = if (call_arg == null and lit == null and (kind == .option or kind == .result)) try heldPayload(c, b.expr, b.cond) else null;
         const val_expr = call_arg orelse lit orelse held orelse b.expr;
-        // The call can also return a borrow that its argument holds in an option or a case (`hod(&h)` of
-        // `return h.od` for `od ?&D`), which `collectHeldSlices` does not follow.
-        const saved_unfollowed = c.alias_unfollowed;
-        c.alias_unfollowed = null;
-        defer c.alias_unfollowed = saved_unfollowed;
         try collectArgSlices(c, val_expr, res_t, out);
+        // The call can also return a borrow that its argument holds in an option or a case (`hod(&h)` of
+        // `return h.od` for `od ?&D`), which `collectHeldSlices` does not follow. What it returns is known once every
+        // body is checked (`Func.scope.case_ref`, `checkScopeKeeps`).
         if (call_arg != null and keep) {
-            if (c.alias_unfollowed) |node| {
-                return c.reportErrorFmt("`{}` lends a borrow in an option or a case, which the call in a branch of `{}` can return and the checks cannot follow, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.", &.{v(placeText(c, node)), v(placeText(c, val.node))}, val.node);
-            }
+            const chain = try appendChain(c, e);
+            try c.compiler.scope_keeps.append(c.alloc, .{ .chunk = c, .node = val.node, .chain = chain, .exact_span = false, .branch_call = e.node });
         }
+        const mid = out.items.len;
         if (call_arg != null) {
             for (out.items[from..]) |pl| {
                 if (!isManagedSlice(c, pl.place.type) or !typeInner(c, elemType(pl.place), target_t, true, 0)) continue;
@@ -1864,14 +1862,17 @@ fn collectBranchArgSlices2(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: b
             defer all.deinit(c.alloc);
             const unchecked = call_arg orelse lit orelse held orelse try payloadRead(c, b.expr);
             try collectArgSlices2(c, unchecked, res_t, &all, false);
-            if (all.items.len > out.items.len - from) {
+            if (all.items.len > mid - from) {
                 return c.reportErrorFmt("A branch of `{}` borrows a place that cannot be found again after the statement, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.", &.{v(placeText(c, val.node))}, val.node);
             }
         }
-        for (out.items[from..]) |*pl| {
+        for (out.items[from..mid]) |*pl| {
             pl.cond = b.cond;
             pl.branch_res = val;
         }
+        // A branch expression in a part of a literal that the branch gives (`if (k == 0) P2{a: &e, b: if ...} else
+        // ..`): its places keep the condition of their own branch, which is inside this one.
+        if (call_arg == null) try collectBranchArgSlices2(c, val_expr, res_t, keep, out, depth + 1);
     }
 }
 
@@ -5016,7 +5017,7 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
             continue;
         }
         // A span that a `scope` call returns from a list that it lends (`hh.items()`, N-328). A call that returns one
-        // of an inner list is refused where it is kept (`Func.scope_inner`).
+        // of an inner list is refused where it is kept (`Func.scope.inner`).
         if (isMarkedSpan(c, e.type) and (e.code == .call or e.code == .call_trait) and scopeArgOf(e) != null) {
             if (try appendSpanCallLists(c, e, val.cond)) continue;
             return res;
@@ -5032,7 +5033,7 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
             if (listBorrowElem(c, e.type)) |elem_t| {
                 // An element that can hold a list of its own type (`type N: kids []N`) lets the call return an inner
                 // list (`&xs[0].kids`), which no mark of the lent list covers (N-361, as N-344). A span is refused
-                // where it is kept (`Func.scope_inner`).
+                // where it is kept (`Func.scope.inner`).
                 if (!holdsListOf(c, elem_t, elem_t, 0) and try appendCallLists(c, e, elem_t, val.cond)) continue;
                 return res;
             }
@@ -8068,7 +8069,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
     const saved_keeps = c.alias_note_keeps;
-    // A `return` gives the borrow to the caller, which `Func.scope_inner` tells about.
+    // A `return` gives the borrow to the caller, which `Func.scope.inner` tells about.
     c.alias_note_keeps = p.target != cy.NullId or c.alias_return == .none;
     defer c.alias_note_keeps = saved_keeps;
     const saved_keep = c.alias_keep_places;
@@ -8130,7 +8131,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 return c.reportErrorFmt("`{}` borrows into the elements of a list that a branch expression gives, so the borrow cannot be checked while a local keeps it. Keep the value of the branch expression in a local first.", &.{v(placeText(c, pl.node))}, pl.node);
             };
             // The element of a span that a `scope` call of a branch returned (`hh.items()`): the call is kept through
-            // its result (`Func.scope_inner`).
+            // its result (`Func.scope.inner`).
             if (c.alias_note_keeps) try noteBranchCalls(c, branch, false);
             for (c.alias_branch_lists.items[range[0]..range[1]]) |blist| {
                 const list = blist.expr;
@@ -8349,7 +8350,7 @@ pub const ScopeCallee = union(enum) {
 
 pub const TraitMethod = struct { trait: *cy.types.GenericTrait, idx: u32 };
 
-/// `from` returns what a call of `to` returns, or a borrow into its memory (`Func.scope_inner`).
+/// `from` returns what a call of `to` returns, or a borrow into its memory (`Func.scope.inner`).
 pub const ScopeEdge = struct {
     from: *cy.Func,
     /// The call whose result `from` returns or borrows into, and the `scope` calls whose results its argument is, as a
@@ -8357,9 +8358,14 @@ pub const ScopeEdge = struct {
     chain: [2]u32,
     /// `from` borrows into the memory of the result (`&g(&self)[0].kids.span()`), not only returns it.
     through: bool,
-    /// The level of what `from` returns when the result of the chain is in an element of a list (`Func.scope_elem`):
+    /// The level of what `from` returns when the result of the chain is in an element of a list (`Func.scope.elem`):
     /// the lists inside the result on the way are then unmarked (`&self.e0().items[0]`, N-330).
     elem_level: InnerLevel = .none,
+    /// The outermost call is lent a borrow that `from` reads out of an option or a case (`dd(h.od.?)`), or such an
+    /// option (`d3(h.op)`): what it returns is behind that borrow (`Func.scope.case_ref`, N-365).
+    arg_case: bool = false,
+    /// The outermost call is lent the option that is the `scope` parameter of `from` itself (`d3(p)`).
+    arg_param: bool = false,
 };
 
 /// A `scope` call of a chain (`ScopeEdge.chain`). `direct`: its argument is the result of the next call itself, not a
@@ -8369,6 +8375,8 @@ pub const ChainItem = struct {
     direct: bool,
     /// The chain goes on past the calls that `appendChain` follows: nothing is known of the rest.
     truncated: bool = false,
+    /// The call is lent an option or a case whose payload it does not follow (`casePlaceArg`).
+    case_place_arg: bool = false,
 };
 
 /// A local or a loop keeps what a chain of `scope` calls returns, or a borrow into its memory (`Compiler.scope_keeps`).
@@ -8377,10 +8385,13 @@ pub const ScopeKeep = struct {
     node: *ast.Node,
     chain: [2]u32,
     /// The kept value is the span that the call returns, as it is: a borrow through it in a later statement marks its
-    /// buffer, so only the owner of that buffer has to be marked (`Func.scope_inner_deep`).
+    /// buffer, so only the owner of that buffer has to be marked (`Func.scope.inner_deep`).
     exact_span: bool,
     /// A call takes the value as an argument (`show(t.g())`), which marks the same lists as a local (N-353).
     arg: bool = false,
+    /// The `scope` call in a branch whose value a local keeps (`hod(&h) ?else &e`). Only what it returns out of an option
+    /// or a case is checked here (N-365); the branch marks what its argument lends (`collectBranchArgSlices2`).
+    branch_call: ?*ast.Node = null,
 };
 
 /// Records in `Compiler.scope_chain` the `scope` call `call` and those whose results its argument is or borrows into
@@ -8398,7 +8409,7 @@ fn appendChain(c: *cy.Chunk, call: *ir.Expr) ![2]u32 {
         }
         if (scopeCalleeOf(c, cur)) |callee| {
             if (chain.items.len > start) chain.items[chain.items.len - 1].direct = direct;
-            try chain.append(c.alloc, .{ .callee = callee, .direct = true });
+            try chain.append(c.alloc, .{ .callee = callee, .direct = true, .case_place_arg = casePlaceArg(c, cur) });
             direct = true;
         } else if (chain.items.len > start) {
             direct = false;
@@ -8415,20 +8426,26 @@ const ChainState = struct {
     elem: bool,
     inner: bool,
     deep: bool,
+    /// `Func.scope.case_ref` and `Func.scope.case_inner` of the chain: a call lent a place behind a borrow that the
+    /// inner call read out of an option or a case, which returns into a list there, returns into an unmarked list.
+    case_ref: bool = false,
+    case_inner: bool = false,
 };
 
-/// What the outermost call of `chain` can return (`Func.scope_inner` and the others), folded from the innermost call
+/// What the outermost call of `chain` can return (`Func.scope.inner` and the others), folded from the innermost call
 /// out. A call lent what another returned into an element of a list is lent lists inside that element, which no call
 /// marks (N-330). Its result is in the memory of the other result, so an inner one makes it deep.
 fn chainState(compiler: *cy.Compiler, chain: [2]u32) ChainState {
     const items = compiler.scope_chain.items[chain[0]..chain[1]];
     if (items.len == 0) return .{ .elem = false, .inner = false, .deep = false };
-    if (items[items.len - 1].truncated) return .{ .elem = true, .inner = true, .deep = true };
+    if (items[items.len - 1].truncated) return .{ .elem = true, .inner = true, .deep = true, .case_ref = true, .case_inner = true };
     const last = items[items.len - 1].callee;
     var s: ChainState = .{
         .elem = calleeFlag(compiler, last, .elem),
         .inner = calleeFlag(compiler, last, .inner),
         .deep = calleeFlag(compiler, last, .deep),
+        .case_ref = calleeFlag(compiler, last, .case_ref),
+        .case_inner = calleeFlag(compiler, last, .case_inner) or (items[items.len - 1].case_place_arg and calleeFlag(compiler, last, .case_param)),
     };
     var i = items.len - 1;
     while (i > 0) {
@@ -8438,10 +8455,14 @@ fn chainState(compiler: *cy.Compiler, chain: [2]u32) ChainState {
         const inner = calleeFlag(compiler, it.callee, .inner);
         const deep = calleeFlag(compiler, it.callee, .deep);
         const prev = s;
+        const case_ref = calleeFlag(compiler, it.callee, .case_ref);
+        const case_inner = calleeFlag(compiler, it.callee, .case_inner) or (it.case_place_arg and calleeFlag(compiler, it.callee, .case_param));
         s = .{
             .elem = elem or prev.elem,
             .inner = inner or prev.inner or (prev.elem and (elem or !it.direct)),
             .deep = deep or prev.inner or (prev.elem and (inner or !it.direct)),
+            .case_ref = case_ref or prev.case_ref,
+            .case_inner = case_inner or prev.case_inner or (prev.case_ref and (elem or inner or !it.direct)),
         };
     }
     return s;
@@ -8474,7 +8495,7 @@ fn scopeCalleeOf(c: *cy.Chunk, call: *ir.Expr) ?ScopeCallee {
 
 /// Records the `scope` calls whose results the iterable of a loop or the control of a `switch` `expr` keeps to the end
 /// of the statement (`for h.fst() |&v|`, `for h.fst().ns |&v|`, `switch h.fst(): case .a |it|`, N-332). The loop marks
-/// the lists that the call lends, not a list inside their elements (`Func.scope_inner`), also for a span that it goes
+/// the lists that the call lends, not a list inside their elements (`Func.scope.inner`), also for a span that it goes
 /// over by value.
 fn noteIterKeeps(c: *cy.Chunk, expr_: *ir.Expr, depth: usize) anyerror!void {
     if (depth > 32) return;
@@ -8526,6 +8547,29 @@ fn noteScopeKeep(c: *cy.Chunk, call: *ir.Expr, exact_span: bool) !void {
     try c.compiler.scope_keeps.append(c.alloc, .{ .chunk = c, .node = call.node, .chain = chain, .exact_span = exact_span });
 }
 
+/// Whether the `scope` argument of `call` is an option or a case with a borrow that can lead to a list, lent from
+/// anything but a literal made in the statement (`?P2(P2{a: &c, b: &c})`), whose borrows the call follows. The payload
+/// of a place (`h.op`) or a local (`op`, which can hold a copy of `h.op`) is not followed (`collectHeldSlices`).
+fn casePlaceArg(c: *cy.Chunk, call: *ir.Expr) bool {
+    const arg = scopeArgOf(call) orelse return false;
+    var cur = copiedFrom(c, arg);
+    var t = cur.type;
+    if (cur.code == .address_of) {
+        cur = cur.cast(.address_of).expr;
+        t = cur.type;
+    } else if (isBorrowType(t)) {
+        t = t.getRefLikeChild() orelse return true;
+    }
+    if (!unfollowedCaseType(c, t)) return false;
+    cur = substOrig(c, cur);
+    if (cur.code == .local) {
+        // The branches of a branch expression are followed each (`collectBranchArgSlices2`).
+        if (branchLocalOf(c, cur) != null) return false;
+        cur = hiddenInit(c, cur) orelse return true;
+    }
+    return literalPayload(c, cur) == null and cur.code != .init;
+}
+
 fn calleeName(callee: ScopeCallee) []const u8 {
     return switch (callee) {
         .func => |f| f.name(),
@@ -8533,20 +8577,23 @@ fn calleeName(callee: ScopeCallee) []const u8 {
     };
 }
 
-/// `Func.scope_inner`, or with `deep` `Func.scope_inner_deep`, of what a call of `callee` runs: of any implementation
+/// `Func.scope.inner`, or with `deep` `Func.scope.inner_deep`, of what a call of `callee` runs: of any implementation
 /// for a method of a trait. The implementations are those that the types declare with `with`, since
 /// `GenericTrait.zimpls` holds only the types that a check asked about (N-331).
 fn calleeInner(compiler: *cy.Compiler, callee: ScopeCallee, deep: bool) bool {
     return calleeFlag(compiler, callee, if (deep) .deep else .inner);
 }
 
-const ScopeFlag = enum { inner, deep, elem };
+const ScopeFlag = enum { inner, deep, elem, case_ref, case_inner, case_param };
 
 fn funcFlag(f: *cy.Func, flag: ScopeFlag) bool {
     return switch (flag) {
-        .inner => f.scope_inner,
-        .deep => f.scope_inner_deep,
-        .elem => f.scope_elem,
+        .inner => f.scope.inner,
+        .deep => f.scope.inner_deep,
+        .elem => f.scope.elem,
+        .case_ref => f.scope.case_ref,
+        .case_inner => f.scope.case_inner,
+        .case_param => f.scope.case_param,
     };
 }
 
@@ -8567,19 +8614,19 @@ fn calleeFlag(compiler: *cy.Compiler, callee: ScopeCallee, flag: ScopeFlag) bool
 
 fn setLevel(f: *cy.Func, l: InnerLevel) bool {
     var changed = false;
-    if (l != .none and !f.scope_inner) {
-        f.scope_inner = true;
+    if (l != .none and !f.scope.inner) {
+        f.scope.inner = true;
         changed = true;
     }
-    if (l == .deep and !f.scope_inner_deep) {
-        f.scope_inner_deep = true;
+    if (l == .deep and !f.scope.inner_deep) {
+        f.scope.inner_deep = true;
         changed = true;
     }
     return changed;
 }
 
 /// Rejects a local or a loop that keeps what a `scope` call returns when the function can return a borrow into a list
-/// that the call does not mark (`Func.scope_inner`). The call marks only the outer lists that it lends, so a change of
+/// that the call does not mark (`Func.scope.inner`). The call marks only the outer lists that it lends, so a change of
 /// an inner list through a copy would free what the local points into (N-325).
 pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
     var changed = true;
@@ -8590,17 +8637,72 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
             // A borrow into the memory of an element of an unmarked list: the owner of what `from` returns is that list.
             var level: InnerLevel = if (e.through and s.inner) .deep else if (s.deep) .deep else if (s.inner) .slot else .none;
             if (s.elem) {
-                if (!e.from.scope_elem) {
-                    e.from.scope_elem = true;
+                if (!e.from.scope.elem) {
+                    e.from.scope.elem = true;
                     changed = true;
                 }
                 level = maxLevel(level, e.elem_level);
             }
             if (setLevel(e.from, level)) changed = true;
+            if (s.case_ref and !e.from.scope.case_ref) {
+                e.from.scope.case_ref = true;
+                changed = true;
+            }
+            // A borrow into the memory of what such a call returned (`&g(&self)[0].kids.span()`) is behind it.
+            if ((s.case_inner or (e.through and s.case_ref)) and !e.from.scope.case_inner) {
+                e.from.scope.case_inner = true;
+                changed = true;
+            }
+            // The call is lent a borrow out of an option (`dd(h.od.?)`): what it returns is behind that borrow, and a
+            // list that it returns into (`&p.its[0]`) is behind it too.
+            if (e.arg_case) {
+                if (!e.from.scope.case_ref) {
+                    e.from.scope.case_ref = true;
+                    changed = true;
+                }
+                const first = compiler.scope_chain.items[e.chain[0]].callee;
+                const into = s.elem or s.inner or s.deep or e.through or calleeFlag(compiler, first, .case_param);
+                if (into and !e.from.scope.case_inner) {
+                    e.from.scope.case_inner = true;
+                    changed = true;
+                }
+            }
+            if (e.arg_param and calleeFlag(compiler, compiler.scope_chain.items[e.chain[0]].callee, .case_param) and !e.from.scope.case_param) {
+                e.from.scope.case_param = true;
+                changed = true;
+            }
+            // The call is lent a borrow out of an option (`dd(h.od.?)`): what it returns is behind that borrow, and a
+            // list that it returns into (`&p.its[0]`) is behind it too.
+            if (e.arg_case) {
+                if (!e.from.scope.case_ref) {
+                    e.from.scope.case_ref = true;
+                    changed = true;
+                }
+                const first = compiler.scope_chain.items[e.chain[0]].callee;
+                const into = s.elem or s.inner or s.deep or e.through or calleeFlag(compiler, first, .case_param);
+                if (into and !e.from.scope.case_inner) {
+                    e.from.scope.case_inner = true;
+                    changed = true;
+                }
+            }
+            if (e.arg_param and calleeFlag(compiler, compiler.scope_chain.items[e.chain[0]].callee, .case_param) and !e.from.scope.case_param) {
+                e.from.scope.case_param = true;
+                changed = true;
+            }
         }
     }
     for (compiler.scope_keeps.items) |k| {
         const s = chainState(compiler, k.chain);
+        if (k.branch_call) |call_node| {
+            if (!s.case_ref and !s.case_inner) continue;
+            const c = k.chunk;
+            return c.reportErrorFmt("`{}` in a branch of `{}` can return a borrow that its argument holds in an option or a case, which the checks cannot follow, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.", &.{ v(c.nodeString(call_node)), v(c.nodeString(k.node)) }, k.node);
+        }
+        if (s.case_inner) {
+            const c = k.chunk;
+            if (k.arg) return c.reportErrorFmt("`{}` can borrow into a list behind a borrow that an option or a case holds in what it is lent, which the call does not mark, so the borrow cannot be checked while the call that takes it runs. Keep that borrow in a local first.", &.{v(c.nodeString(k.node))}, k.node);
+            return c.reportErrorFmt("`{}` can borrow into a list behind a borrow that an option or a case holds in what it is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that borrow in a local first.", &.{v(c.nodeString(k.node))}, k.node);
+        }
         if (!(if (k.exact_span) s.deep else s.inner)) continue;
         const c = k.chunk;
         const items = compiler.scope_chain.items[k.chain[0]..k.chain[1]];
@@ -8628,10 +8730,21 @@ fn maxLevel(a: InnerLevel, b: InnerLevel) InnerLevel {
 const ReturnAcc = struct {
     inner: bool = false,
     deep: bool = false,
-    /// `Func.scope_elem`.
+    /// `Func.scope.elem`.
     elem: bool = false,
+    /// `Func.scope.case_ref`, `Func.scope.case_inner` and `Func.scope.case_param`.
+    case_ref: bool = false,
+    case_inner: bool = false,
+    case_param: bool = false,
     /// A part whose way to the parameter is not followed, judged by the type of the parameter.
     unknown: bool = false,
+
+    fn caseWalk(self: *ReturnAcc, w: CaseWalk) void {
+        if (w.param) self.case_param = true;
+        if (!w.case) return;
+        self.case_ref = true;
+        if (w.list_above) self.case_inner = true;
+    }
 
     fn level(self: *ReturnAcc, l: InnerLevel) void {
         switch (l) {
@@ -8646,10 +8759,10 @@ const ReturnAcc = struct {
 };
 
 /// Records whether the `scope` function `func` can return, with the value `expr`, a borrow into a list that a call of
-/// it does not mark (`Func.scope_inner`, `Func.scope_inner_deep`). A part of the value whose way to the `scope`
+/// it does not mark (`Func.scope.inner`, `Func.scope.inner_deep`). A part of the value whose way to the `scope`
 /// parameter `param` is not followed here (a local, a branch expression) is judged by the type of the parameter.
 pub fn noteScopeReturn(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr: *ir.Expr) !void {
-    if (func.scope_inner_deep and func.scope_elem) return;
+    if (func.scope.inner_deep and func.scope.elem and func.scope.case_inner) return;
     // A builtin (`span()`, `first()`) returns a part of its argument itself, which the argument at the call shows. An
     // instance of a builtin template is checked in the chunk that made it.
     if (func.decl) |decl| {
@@ -8661,30 +8774,166 @@ pub fn noteScopeReturn(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr: 
         const target_t = expr.type.getRefLikeChild() orelse expr.type;
         if (typeInner(c, c.varStack.items[param].decl_t, target_t, false, 0)) acc.level(.deep);
         acc.elem = true;
+        if (typeCaseBorrow(c, c.varStack.items[param].decl_t, 0)) {
+            acc.case_ref = true;
+            acc.case_inner = true;
+        }
     }
-    if (acc.inner) func.scope_inner = true;
-    if (acc.deep) func.scope_inner_deep = true;
-    if (acc.elem) func.scope_elem = true;
+    if (acc.inner) func.scope.inner = true;
+    if (acc.deep) func.scope.inner_deep = true;
+    if (acc.elem) func.scope.elem = true;
+    if (acc.case_ref) func.scope.case_ref = true;
+    if (acc.case_inner) func.scope.case_inner = true;
+    if (acc.case_param) func.scope.case_param = true;
+}
+
+/// What `caseBorrowPath` found on the way from a place to its root.
+const CaseWalk = struct {
+    /// The path reads a borrow out of an option or a case payload (`self.q.?` of `q ?&Q`).
+    case: bool = false,
+    /// It then goes into a list behind that borrow (`self.q.?.rows[0]`).
+    list_above: bool = false,
+    /// It goes into a list behind a borrow in the payload of the parameter itself (`p.?.b.its[0]`).
+    param: bool = false,
+};
+
+/// Whether the place `place` is read through a borrow in an option or a case payload, which a call does not follow
+/// (`collectHeldSlices`), and whether it then goes into a list. The payload of the parameter itself (`p.?` of
+/// `scope p ?P2`) is what the caller lends, whose borrows it follows.
+fn caseBorrowPath(c: *cy.Chunk, param: sema.LocalId, place: *ir.Expr) CaseWalk {
+    var res: CaseWalk = .{};
+    var list_seen = isManagedSlice(c, place.type) or isMarkedSpan(c, place.type);
+    var cur = place;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        cur = substOrig(c, cur);
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .unwrap_nz, .case => {
+                const next = if (cur.code == .unwrap_nz) cur.cast(.unwrap_nz).option else cur.cast(.case).child;
+                if (unfollowedPayload(cur.type)) {
+                    if (!isParamRead(c, param, next)) {
+                        res.case = true;
+                        if (list_seen) res.list_above = true;
+                    } else if (list_seen) res.param = true;
+                }
+                cur = next;
+            },
+            .unwrap_addr => {
+                const next = cur.cast(.unwrap_addr).choice;
+                if (cur.type.getRefLikeChild()) |payload_t| {
+                    if (unfollowedPayload(payload_t)) {
+                        if (!isParamRead(c, param, next)) {
+                            res.case = true;
+                            if (list_seen) res.list_above = true;
+                        } else if (list_seen) res.param = true;
+                    }
+                }
+                cur = next;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0 or !builtinIndex(c, call.func)) break;
+                list_seen = true;
+                cur = call.args[0];
+            },
+            else => break,
+        }
+    }
+    return res;
+}
+
+/// Whether `expr` is the parameter `param` itself, what it borrows (`p.*`), or its address (`p.?` of an option).
+fn isParamRead(c: *cy.Chunk, param: sema.LocalId, expr: *ir.Expr) bool {
+    var cur = substOrig(c, expr);
+    var n: usize = 0;
+    while (n < 8) : (n += 1) {
+        switch (cur.code) {
+            .deref => cur = substOrig(c, cur.cast(.deref).expr),
+            .address_of => cur = substOrig(c, cur.cast(.address_of).expr),
+            else => break,
+        }
+    }
+    return isLocalRead(c, cur, param);
+}
+
+/// Whether a payload of type `t` is a borrow, or holds borrows without owning memory, which `collectHeldSlices` does
+/// not follow.
+fn unfollowedPayload(t: *cy.Type) bool {
+    return !t.isManaged() and (isBorrowType(t) or t.info.borrow_only);
+}
+
+/// Whether an option or a case payload of type `t` is such a borrow that can lead to a list (`?&Q` with
+/// `Q{rows [][]int}`).
+fn unfollowedCaseType(c: *cy.Chunk, t: *cy.Type) bool {
+    switch (t.kind()) {
+        .option => {
+            const child = t.cast(.option).child_t;
+            return unfollowedPayload(child) and borrowReachesList(c, child, 0);
+        },
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (unfollowedPayload(case.payload_t) and borrowReachesList(c, case.payload_t, 0)) return true;
+            }
+            return false;
+        },
+        else => return false,
+    }
+}
+
+/// Whether what a value of type `t` lends to a call holds a borrow in an option or a case that can lead to a list.
+fn typeCaseBorrow(c: *cy.Chunk, t: *cy.Type, depth: usize) bool {
+    if (depth > 8) return true;
+    if (unfollowedCaseType(c, t)) return true;
+    switch (t.kind()) {
+        // What a trait object holds is not known.
+        .ref_trait, .borrow_trait, .dyn_trait => return true,
+        .vector => return typeCaseBorrow(c, t.cast(.vector).elem_t, depth + 1),
+        .partial_vector => return typeCaseBorrow(c, t.cast(.partial_vector).elem_t, depth + 1),
+        .borrow, .ex_borrow, .pointer => return typeCaseBorrow(c, t.getRefLikeChild() orelse return false, depth + 1),
+        .struct_t => {
+            if (t.id() == bt.Str or t.isInstanceOf(c.sema.slice_tmpl)) return false;
+            const fields = t.fields() orelse return false;
+            for (fields) |f| {
+                if (typeCaseBorrow(c, f.type, depth + 1)) return true;
+            }
+            return false;
+        },
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (typeCaseBorrow(c, case.payload_t, depth + 1)) return true;
+            }
+            return false;
+        },
+        .option => return typeCaseBorrow(c, t.cast(.option).child_t, depth + 1),
+        else => return false,
+    }
 }
 
 /// An assignment to the local `id`. When it is the `scope` parameter, a read of it in a `return` is no longer the
 /// argument (`t = &t.kids[0]`), also for a `return` before the assignment in a loop. The function is then judged by the
-/// type of the parameter (`Func.scope_inner`).
+/// type of the parameter (`Func.scope.inner`).
 pub fn noteScopeParamWrite(c: *cy.Chunk, id: sema.LocalId) void {
     const param = scopeParam(c) orelse return;
     // `self` of a default method views the receiver (`Proc.default_self`).
     if (param != id and id != c.proc().default_self) return;
     const func = c.proc().func.?;
-    if (func.scope_inner_deep and func.scope_elem) return;
+    if (func.scope.inner_deep and func.scope.elem and func.scope.case_inner) return;
     if (func.decl) |decl| {
         if (c.compiler.chunks.items[decl.src()].is_builtin) return;
     }
-    func.scope_elem = true;
+    func.scope.elem = true;
     const ret_t = func.sig.ret;
     const target_t = ret_t.getRefLikeChild() orelse ret_t;
     if (typeInner(c, c.varStack.items[param].decl_t, target_t, false, 0)) {
-        func.scope_inner = true;
-        func.scope_inner_deep = true;
+        func.scope.inner = true;
+        func.scope.inner_deep = true;
+    }
+    if (typeCaseBorrow(c, c.varStack.items[param].decl_t, 0)) {
+        func.scope.case_ref = true;
+        func.scope.case_inner = true;
     }
 }
 
@@ -8718,6 +8967,7 @@ fn returnInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr_: *ir.Exp
         },
         .address_of => {
             const place = expr.cast(.address_of).expr;
+            acc.caseWalk(caseBorrowPath(c, param, place));
             acc.level(try innerChain(c, place, false, false));
             if ((try sliceOfPlace(c, place)) != null or try inVector(c, place)) acc.elem = true;
             if (tempCallUnder(c, place)) |call| {
@@ -8735,6 +8985,9 @@ fn returnInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, expr_: *ir.Exp
         },
         .field, .deref, .unwrap_nz, .unwrap_addr, .case => {
             if (tempCallUnder(c, expr)) |call| return callInner(c, func, param, call, false, .none, acc, depth);
+            // A borrow read out of an option or a case payload (`self.q.?`), or such an option itself (`return h.od`).
+            acc.caseWalk(caseBorrowPath(c, param, expr));
+            if (unfollowedCaseType(c, expr.type) and !isParamRead(c, param, expr)) acc.case_ref = true;
             placeRootInner(c, param, expr, acc);
         },
         .local => {
@@ -8789,7 +9042,21 @@ fn callInner(c: *cy.Chunk, func: *cy.Func, param: sema.LocalId, call: *ir.Expr, 
     const callee = scopeCalleeOf(c, call);
     if (callee != null) {
         const chain = try appendChain(c, call);
-        try c.compiler.scope_edges.append(c.alloc, .{ .from = func, .chain = chain, .through = through, .elem_level = elem_level });
+        var edge: ScopeEdge = .{ .from = func, .chain = chain, .through = through, .elem_level = elem_level };
+        if (scopeArgOf(call)) |a| {
+            // The argument read out of an option or a case (`dd(h.od.?)`, `d3(h.op)`), or the option parameter itself
+            // (`d3(p)`), which the caller of `func` lends.
+            const av = copiedFrom(c, a);
+            const place = if (av.code == .address_of) av.cast(.address_of).expr else av;
+            const place_t = if (av.code != .address_of and isBorrowType(place.type)) place.type.getRefLikeChild() orelse place.type else place.type;
+            if (isParamRead(c, param, place) and unfollowedCaseType(c, place_t)) {
+                edge.arg_param = true;
+                c.compiler.scope_chain.items[chain[0]].case_place_arg = false;
+            } else if (caseBorrowPath(c, param, place).case or unfollowedCaseType(c, place_t)) {
+                edge.arg_case = true;
+            }
+        }
+        try c.compiler.scope_edges.append(c.alloc, edge);
     }
     const arg = scopeArgOf(call) orelse {
         acc.unknown = true;
@@ -9125,10 +9392,7 @@ fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *
     // depth is that of the declarations. Past it a slice is not marked (N-174 had 4, which missed 6 nested structs).
     if (depth > 16) return;
     if (isBorrowType(place.type)) {
-        if (in_case) {
-            noteUnfollowed(c, place.type, target_t, node);
-            return;
-        }
+        if (in_case) return;
         const child_t = place.type.getRefLikeChild() orelse return;
         return collectHeldSlices(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = place }), node, target_t, out, depth + 1, in_case);
     }
@@ -9138,18 +9402,12 @@ fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *
         // (`caseFactor`).
         .option => {
             const option = place.type.cast(.option);
-            if (option.zero_union or !option.child_t.isManaged()) {
-                noteUnfollowed(c, option.child_t, target_t, node);
-                return;
-            }
+            if (option.zero_union or !option.child_t.isManaged()) return;
             return collectHeldSlices(c, try payloadPlace(c, place, option.child_t, 1, node), node, target_t, out, depth + 1, true);
         },
         .choice, .result => {
             for (place.type.cases().?) |case| {
-                if (!case.payload_t.isManaged()) {
-                    noteUnfollowed(c, case.payload_t, target_t, node);
-                    continue;
-                }
+                if (!case.payload_t.isManaged()) continue;
                 try collectHeldSlices(c, try payloadPlace(c, place, case.payload_t, @intCast(case.val), node), node, target_t, out, depth + 1, true);
             }
             return;
@@ -9162,16 +9420,6 @@ fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *
         const field = try c.ir.newExpr(.field, f.type, node, .{ .rec = place, .idx = @intCast(i) });
         try collectHeldSlices(c, field, node, target_t, out, depth + 1, in_case);
     }
-}
-
-/// Notes for a local that keeps a borrow (`Chunk.alias_unfollowed`) a borrow of type `t` in an option or a case that
-/// `collectHeldSlices` does not follow: for another case its pointer would be any bytes.
-/// The call can return that borrow itself, and the kept borrow can be read out of it (`&dd(hodd(&h)).ns[0]`), so any
-/// list that it reaches counts, not only those that can hold `target_t`.
-fn noteUnfollowed(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, node: *ast.Node) void {
-    _ = target_t;
-    if (!c.alias_keep_places or c.alias_unfollowed != null) return;
-    if (borrowReachesList(c, t, 0)) c.alias_unfollowed = node;
 }
 
 /// Whether a borrow in a value of type `t` can lead to a list.

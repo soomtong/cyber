@@ -312,7 +312,7 @@ pub const Compiler = struct {
     /// `recheck_next` on.
     recheck_funcs: std.ArrayListUnmanaged(*cy.Func) = .empty,
     recheck_next: u32 = 0,
-    /// A `scope` function that returns what another `scope` call returns (`Func.scope_inner`), and the places where a
+    /// A `scope` function that returns what another `scope` call returns (`Func.scope.inner`), and the places where a
     /// local or a loop keeps what a `scope` call returns. `sema_alias.checkScopeKeeps` checks them once every body
     /// is checked (N-325).
     scope_edges: std.ArrayListUnmanaged(cy.sema_alias.ScopeEdge) = .empty,

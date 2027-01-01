@@ -1734,7 +1734,7 @@ fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, ex_
 
 /// Adds to `out` the places in the elements of managed slices that the branches of the branch expression read out of
 /// the hidden local `val` borrow, and the lists that they borrow themselves, each with the condition of its branch.
-/// Those without a usable condition (`condUsable`) are left out: their paths cannot be read only when they ran.
+/// Those without a usable condition (`condUsable`) are marked whichever branch ran, as before the conditions.
 fn collectBranchPlaces(c: *cy.Chunk, val: *ir.Expr, for_call: bool, node: *ast.Node, out: *std.ArrayListUnmanaged(BorrowedPlace)) anyerror!void {
     const branch = branchLocalOf(c, val) orelse return;
     const depth = c.semaProcs.items.len;
@@ -1742,14 +1742,12 @@ fn collectBranchPlaces(c: *cy.Chunk, val: *ir.Expr, for_call: bool, node: *ast.N
     for (items[@min(branch.created[0], items.len)..@min(branch.created[1], items.len)]) |e| {
         // The call that takes the value made its borrows end with it (`clearBranchCreated`).
         if (e.proc != depth or !e.slice or (e.arg_only and !for_call) or e.call_only) continue;
-        if (!condUsable(c, e.cond)) continue;
         const from = out.items.len;
         try collectSlicePlaces(c, e.expr, out);
         for (out.items[from..]) |*pl| pl.cond = e.cond;
     }
     if (branch.lists) |range| {
         for (c.alias_branch_lists.items[range[0]..range[1]]) |blist| {
-            if (!condUsable(c, blist.cond)) continue;
             try out.append(c.alloc, .{ .place = blist.expr, .ex = false, .node = node, .slice = true, .elems = true, .cond = blist.cond });
         }
     }
@@ -1782,7 +1780,7 @@ fn markBranchArg(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, key: usize) !void
             } else false) continue;
             try marked.append(c.alloc, .{ .slice = slice, .cond = place.cond });
             var range = try sliceBufferArgs(c, slice, false, node);
-            range = try guardRange(c, range, place.cond, false, node);
+            if (condUsable(c, place.cond)) range = try guardRange(c, range, place.cond, false, node);
             const id = try markRange(c, range, false, false, node, .initTemp());
             try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
         }
@@ -3604,14 +3602,14 @@ fn clearCreated(c: *cy.Chunk, node: *ast.Node, depth: usize, script: bool, arg_o
 }
 
 /// `clearCreated` for the borrows of the branches of a branch expression passed as an argument, which the call marks
-/// while it runs when their condition is usable (`markBranchArg`, N-234). An exclusive one is not marked. They stay
+/// while it runs (`markBranchArg`, N-234). An exclusive one is not marked. They stay
 /// borrows of the statement (no `arg_only`): `checkArgBorrows` compares them with the other arguments (`collectBranch`).
 fn clearBranchCreated(c: *cy.Chunk, arg: *ir.Expr, depth: usize, script: bool) void {
     if (arg.type.kind() == .ex_borrow) return;
     const branch = branchLocalOf(c, arg) orelse return;
     const items = c.alias_created.items;
     for (items[@min(branch.created[0], items.len)..@min(branch.created[1], items.len)]) |*e| {
-        if (e.proc != depth or !e.slice or !condUsable(c, e.cond)) continue;
+        if (e.proc != depth or !e.slice) continue;
         if (script) e.later = e.later_arg;
     }
 }

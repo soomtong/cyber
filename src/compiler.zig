@@ -310,6 +310,11 @@ pub const Compiler = struct {
     /// `recheck_next` on.
     recheck_funcs: std.ArrayListUnmanaged(*cy.Func) = .empty,
     recheck_next: u32 = 0,
+    /// A `scope` function that returns what another `scope` call returns (`Func.scope_inner`), and the places where a
+    /// local or a loop keeps what a `scope` call returns. `sema_alias.checkScopeKeeps` checks them once every body
+    /// is checked (N-325).
+    scope_edges: std.ArrayListUnmanaged(cy.sema_alias.ScopeEdge) = .empty,
+    scope_keeps: std.ArrayListUnmanaged(cy.sema_alias.ScopeKeep) = .empty,
     /// The functions that this compile's IR first refers to, in order (`FuncInfo.reached`). `semaReachedFuncs`
     /// checks the bodies that `Chunk.lazy_bodies` left. A failed compile takes the mark back from those it did
     /// not check (`unreachFailed`), so that the next compile does not check a body that only the failed source
@@ -480,6 +485,8 @@ pub const Compiler = struct {
             self.failed_consts.deinit(self.alloc);
             self.dropped_names.deinit(self.alloc);
             self.recheck_funcs.deinit(self.alloc);
+            self.scope_edges.deinit(self.alloc);
+            self.scope_keeps.deinit(self.alloc);
             self.pending_buffer_args.deinit(self.alloc);
             self.pending_slice_args.deinit(self.alloc);
             self.ref_hints.deinit(self.alloc);
@@ -1175,6 +1182,8 @@ pub const Compiler = struct {
         self.reports_at_drop = 0;
         self.recheck_funcs.clearRetainingCapacity();
         self.recheck_next = 0;
+        self.scope_edges.clearRetainingCapacity();
+        self.scope_keeps.clearRetainingCapacity();
         self.reached_funcs.clearRetainingCapacity();
         self.reached_next = 0;
         self.dyn_sent = false;
@@ -1393,6 +1402,9 @@ pub const Compiler = struct {
 
         // The bodies that the checked ones reached after their chunk's pass (`Chunk.lazy_bodies`).
         try semaReachedFuncs(self, mainChunk, impl_types_end);
+
+        // A local or a loop that keeps what a `scope` call returns from a list that the call does not mark (N-325).
+        try cy.sema_alias.checkScopeKeeps(self);
 
         // A global initializer must not reach a global that is not initialized yet (F-88).
         try cy.global_init.check(self);

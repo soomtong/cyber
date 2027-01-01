@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 164개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 167개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -27,6 +27,7 @@
 - [borrow_model](project_borrow_model.md) — 빌림 모델: 지역에 저장된 빌림을 세고, 그 지역의 마지막 사용 뒤에 풀린다
 - [borrow_mutability](project_borrow_mutability.md) — `&T`는 읽기 전용이 아니다: `&`/`&&`는 무효화로 갈린다, 불변 주인(`str`)의 span은 `[&const]T`, `&const T`는 미룸
 - [alias_exclusivity](project_alias_exclusivity.md) — 전역 · `^` 뒤 자리의 빌림을 실행 시간에 검사한다
+- [scope_return_summary](project_scope_return_summary.md) — `scope` 함수의 반환 요약(`Func.scope_inner`)과 본문 검사 뒤 판정으로, 안쪽 리스트로 빌리는 호출 결과를 잡는 곳을 오류로(N-325)
 - [last_use](project_last_use.md) — 마지막 사용: 암시적 이동 · 갈래 안 이동 · 버퍼 재사용
 - [partial_move](project_partial_move.md) — 부분 이동의 상태 모델과 관리 멤버 지원
 - [ex_borrow_field_addr](project_ex_borrow_field_addr.md) — `&&T`를 거친 필드의 주소

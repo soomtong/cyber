@@ -87,6 +87,7 @@ pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usi
     const idx = func.sig.scope_param_idx;
     if (idx == cy.NullU8) return;
     const param: sema.LocalId = @intCast(proc.varStart + idx);
+    try cy.sema_alias.noteScopeReturn(c, func, param, expr.ir);
 
     if (borrowOwner(c, expr)) |owner| {
         if (owner != param) return reportReturnOwner(c, param, node);

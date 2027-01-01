@@ -261,6 +261,12 @@
   인덱스의 가지 오류도 이 문구로 바뀌었다). 가지 안에서 `switch` 캡처나 계산 인덱스의 리스트를 빌려주는 `scope` 호출
   (`&pk(&ys[i]).ns[0]`)과 안쪽 리스트의 span을 주는 가지(`(if (c) spi(&ys) else spi(&zs))[0]`)도 이 오류다. 가지가 주는
   리스트의 span(`(if (c) ys[0].span() else zs[0].span())[0]`)은 그 리스트를 표시해, 복사본으로 원소를 바꾸면 panic한다.
+- `scope` 함수가 인자의 리스트 원소 안에 있는 리스트로 빌리면(`fn (scope &H) fst() -> scope &It: return
+  &self.es[0].items[0]`, `a[0].kids.span()`, `&cs[0][0]`) 호출 쪽은 맨 위 리스트만 표시해, 그 결과를 잡은 지역 변수가
+  복사본으로 바꾼 안쪽 리스트의 해제된 메모리를 읽을 수 있었다(N-325). 이제 그런 함수의 결과를 지역 변수나 루프가 잡으면
+  '`h.fst()` can borrow into a list inside an element of a list that `fst` is lent, which the call does not mark, ...'
+  오류다. 판정은 함수 본문의 `return`에서 정하고(다른 `scope` 호출을 거치면 그 함수를 따라간다), 잡지 않고 쓰는
+  호출(`print(h.fst().ns[0])`)은 그대로다. 안쪽 리스트를 지역 변수에 먼저 둔다(`its := h.es[0].items`).
 - `for`가 `scope` 호출이 준 리스트나 계산 인덱스의 리스트를 돌면(`for firstl(&ys) |&it|`, `for rows[k - 1] |&r|`)
   그 버퍼가 표시되지 않아, 본문에서 복사본으로 원소를 바꾸면 캡처에서 빌린 자리가 해제된 메모리를 읽을 수 있었다
   (N-324). 이제 루프가 버퍼를 표시해 그런 쓰기는 panic한다.

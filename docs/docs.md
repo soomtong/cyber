@@ -2098,7 +2098,12 @@ does not borrow itself (a local borrow `r`, a call, the option of `?else`) or on
 elements of a list that a branch expression gives, ...': keep the value of the branch expression in a local first.
 So is a list that a `scope` call returns (`v := &firstl(&ys)[0].ns[0]` is the error '... borrows into the elements of a
 list that cannot be found again after the statement, ...'), while `r := firstl(&ys)` and then `v := &r[0].ns[0]` is
-checked.
+checked. A call marks only the outer lists that its `scope` argument lends, so a local or a loop cannot keep what a
+`scope` function returns from a list inside an element of such a list (`fn (scope &H) fst() -> scope &It: return
+&self.es[0].items[0]`, `a[0].kids.span()`): `v := h.fst()` is the error '`h.fst()` can borrow into a list inside an
+element of a list that `fst` is lent, which the call does not mark, ...'. The function's `return` decides it, also
+through another `scope` call that it returns. A call whose result is not kept (`print(h.fst().ns[0])`) is fine, and
+`its := h.es[0].items` then `v := &its[0]` is checked.
 Writing another element of the copy panics too, just as writing another element through the same name is a compile error. A `&&` call panics even when
 the method changes nothing that is managed. Resizing (a shared buffer is copied first, so `ys.clear()`, `ys.remove(0)`
 and `ys << v` leave the elements of `xs` alone) and replacing the whole variable (`xs = {...}`) free no element and

@@ -1,0 +1,46 @@
+# `scope` 함수의 반환 요약으로 호출 쪽 표시의 빈틈을 막는다 (2027-01-01)
+
+상태: 결정(에이전트, 2027-01-01, 사용자가 맡긴 심각도 순 버그 수정 중). 구현됨(N-325, `src/sema_alias.zig`).
+
+## 구멍
+
+지역 변수가 `scope` 호출의 결과를 잡으면, 호출 쪽은 `scope` 인자가 빌려주는 맨 위 리스트(`collectArgSlices`,
+필드의 리스트 포함)만 표시한다. 함수가 그보다 안쪽 리스트, 곧 리스트 원소 안의 리스트로 빌리면(`&self.es[0].items[0]`,
+`self.rows[0].span()`, 재귀 타입의 `a[0].kids.span()`) 그 리스트는 표시되지 않는다. 그러면 복사본으로 원소를 바꿀 때
+(`t := h.es[0].items; t[0] = mk(100)`) 지역 변수가 해제된 메모리를 가리킨다. 호출 쪽은 함수 본문을 보지 않으므로 어느
+리스트로 빌리는지 모른다. 원소 타입만으로 고르던 `spanElemsMarked`(N-323)는 같은 원소 타입의 형제 필드(`Bag{its []It,
+rows [][]It}`)나 재귀 타입을 구별하지 못한다.
+
+## 결정
+
+함수 쪽에서 반환값을 요약하고, 호출 쪽 판정은 모든 본문을 검사한 뒤로 미룬다.
+
+- `Func.scope_inner`: `scope` 함수의 `return`(`sema_borrow.checkReturnOwners`)에서 값이 맨 위가 아닌 리스트로 빌리는지
+  본다(`noteScopeReturn`). 자리까지 가는 길에 원소가 메모리를 가진 리스트가 다른 리스트의 원소 안에 있으면
+  참이다(`innerChain`). 원소가 메모리를 갖지 않는 리스트(`ns []int`)의 칸이면 그 주인 리스트부터 본다.
+- 안쪽 리스트의 칸 자체를 돌려주는 경우(`&cs[0][0]`)도 참이다. 결과를 그대로 잡아도, 다음 문장이 그 지역 변수를 거쳐
+  원소의 메모리로 빌리면(`v0 := h.fst(); v := &v0.ns[0]`, `t.span()`) 안쪽 리스트가 표시되지 않기 때문이다.
+- 반환값이 다른 `scope` 호출의 결과이면(`return self.fst()`, `&self.fst().ns[0]`) 그 함수로 가는 간선을 남기고
+  (`Compiler.scope_edges`), 모든 본문을 검사한 뒤 고정점으로 전한다. 빌려주는 리스트가 안쪽이면(`g(&self.es[0])`) 바로
+  참이다. trait 메서드는 그 trait을 구현한 타입의 구현 함수 중 하나라도 참이면 참이다.
+- 반환값이 지역 변수나 가지 값처럼 여기서 따라가지 않는 꼴이면 `scope` 매개변수의 타입으로 판정한다(`typeInner`:
+  리스트 원소 안에 대상을 가질 수 있는 관리 원소의 리스트가 있으면 참). 보수적이다.
+- core의 함수(`span()`, `first()`)는 인자 자체의 일부를 돌려주므로 요약하지 않는다. 인자가 그것을 보여 준다.
+- 호출 쪽: 지역 변수(`holdSliceBuffers`)나 루프(`markLiteralBorrows`)가 `scope` 호출의 결과를 잡으면 기록한다
+  (`Compiler.scope_keeps`). `return`은 요약으로 전하므로 기록하지 않는다. `semaReachedFuncs` 뒤
+  `checkScopeKeeps`가 고정점을 계산하고, 참인 함수의 결과를 잡은 곳을 오류로 한다: '`{}` can borrow into a list inside
+  an element of a list that `{}` is lent, which the call does not mark, so the borrow cannot be checked while a local or
+  a loop keeps it. Keep that inner list in a local first.'
+
+## 검토한 다른 방안
+
+- 호출 쪽에서 타입만으로 막기: 인자가 안쪽 리스트를 가질 수 있으면 오류. 흔한 메서드(`self.xs.span()`인데 다른 필드
+  `es []E`의 `E`가 `[]str`을 가질 때)까지 막아 기존 시험(`alias_scope_*`)이 깨진다.
+- 실행 시간에 결과가 가리키는 버퍼를 표시: 원소를 가리키는 포인터에서 버퍼 머리를 찾을 수 없다.
+- 함수 쪽에서 금지: 잡지 않고 쓰는 호출(`print(h.fst().ns[0])`)까지 막는다.
+
+## 남은 것
+
+- 요약은 컴파일 단위(한 `compile`) 안의 간선으로만 전한다. REPL 세션에서 앞 입력의 함수는 그때 정한 표지를 그대로 쓴다.
+- 반환값이 지역 변수를 거치면 타입으로 판정하므로, 안쪽 리스트를 가진 매개변수 타입의 함수는 얕게 빌려도 결과를 잡을 수
+  없다. 안전 쪽 오탐이다.

@@ -1052,6 +1052,11 @@ pub const Func = struct {
     /// The globals and functions that the body uses. Null if it uses none (`global_init.zig`).
     deps: ?*cy.global_init.Deps = null,
 
+    /// Whether this `scope` function can return a borrow into a list that is inside an element of a list of its `scope`
+    /// parameter, or into the memory of an element of such a list (`&self.es[0].items[0]`, `self.rows[0].span()`). A
+    /// call marks only the outer lists (N-325).
+    scope_inner: bool = false,
+
     pub fn destroy(self: *Func, alloc: std.mem.Allocator) void {
         if (self.deps) |deps| {
             deps.deinit(alloc);

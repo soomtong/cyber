@@ -275,6 +275,9 @@ pub const Chunk = struct {
     alias_kept_temps: std.ArrayList(cy.sema_alias.KeptTemps) = .empty,
     /// Set while the value of a `return` is looked at (`sema_alias.holdReturn`).
     alias_return: cy.sema_alias.ReturnHold = .none,
+    /// Set while the places that a local or a loop keeps are collected, so that the `scope` calls in them are recorded
+    /// (`Compiler.scope_keeps`).
+    alias_note_keeps: bool = false,
     /// Whether the value of that `return` borrows the object of a trait method call (`sema_alias.collectUnheld`).
     alias_return_trait: bool = false,
     /// The locals that the branches of the `if` and `switch` expressions and `?else` · `!else` of the statement being

@@ -1827,6 +1827,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_fiber.cy");
             run.case("modules/coap_client.cy");
             run.case("modules/dns.cy");
+            run.case("modules/websocket.cy");
             run.case("modules/coap_server.cy");
             run.case("modules/coap_observe.cy");
             run.case("modules/redis_client.cy");

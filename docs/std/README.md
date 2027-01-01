@@ -69,4 +69,5 @@ prints every signature.
 | [time](time.md) | Clocks, durations, dates and time zones. |
 | [cron](cron.md) | Cron expressions: the next matching time, and waits for it. |
 | [dns](dns.md) | DNS queries: MX, TXT, SRV, CNAME, NS and reverse names. |
+| [websocket](websocket.md) | WebSocket clients over `ws://` and `wss://`. |
 | [test](test.md) | Assertions, a runner of named cases and benchmarks. |

@@ -119,6 +119,9 @@
 
 ## 표준 모듈
 
+- 새 모듈 `websocket`: `ws://` · `wss://` 클라이언트. `connect`, `send`(텍스트 · 바이너리), 닫히면 `none`을 주는
+  `recv`(자동 pong, 조각 재조립, 크기 상한 `max_message`), `ping`, `close(code, reason)`, `set_timeout`, 핸드셰이크 실패
+  이유 `Diag`.
 - 새 모듈 `dns`: `mx` · `txt` · `srv` · `cname` · `ns` · `a` · `aaaa` · `reverse`와 모든 레코드를 `dig` 꼴로 주는
   `query`. 서버는 `/etc/resolv.conf`(Windows는 네트워크 설정)나 `Options.servers`에서 얻고, UDP 응답이 잘리면 TCP로 다시
   묻는다. 없는 이름은 `error.HostNotFound`, 레코드가 없으면 빈 리스트.

@@ -15,6 +15,7 @@ pub const pages = [_]Page{
     .{ .name = "mime", .text = @embedFile("mime.md") },
     .{ .name = "cron", .text = @embedFile("cron.md") },
     .{ .name = "dns", .text = @embedFile("dns.md") },
+    .{ .name = "websocket", .text = @embedFile("websocket.md") },
     .{ .name = "crypto", .text = @embedFile("crypto.md") },
     .{ .name = "diff", .text = @embedFile("diff.md") },
     .{ .name = "compress", .text = @embedFile("compress.md") },

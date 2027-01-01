@@ -9034,6 +9034,7 @@ fn (&Box[]) dup() -> T:
   * [TCP connections.](#tcp-connections)
   * [Unix sockets and UDP.](#unix-sockets-and-udp)
   * [DNS queries.](#dns-queries)
+  * [WebSocket clients.](#websocket-clients)
   * [HTTP requests.](#http-requests)
   * [HTTP server.](#http-server)
   * [Base64 and hex.](#base64-and-hex)
@@ -10008,6 +10009,24 @@ opts := dns.Options{servers: {'1.1.1.1', '[2606:4700:4700::1111]:53'}, timeout: 
 print(dns.a('example.com', opts)!)
 ```
 A query goes over UDP from a random port with a random id, and an answer from another address or with another id is dropped. An answer that does not fit is asked again over TCP, and `{tcp: true}` asks over TCP from the start. A server that fails or does not answer in `timeout` (for its UDP and TCP queries together) passes the query to the next one, `attempts` times around the list, and then the query ends in the last error, such as `error.TimedOut`.
+
+### WebSocket clients.
+The `websocket` module connects to a `ws://` or `wss://` server (RFC 6455), as Python's `websockets`, Go's `nhooyr.io/websocket` and the `WebSocket` of Node and Bun, without events. `ws.recv()` waits for the next message and gives `none` when the server closes, so a loop reads to the end:
+```cy
+use websocket
+
+ws := websocket.connect('wss://echo.example.com/socket')!
+ws.send('hello')!                  -- text; `ws.send(bytes)` is binary
+while ws.recv()! |msg|:
+    print('%{msg.kind} %{msg.text()}')
+print(ws.close_code())             -- such as 1000
+```
+- `recv` answers the pings of the server and drops pongs. A message in pieces comes whole, up to `Options.max_message` bytes (16 MiB by default). A larger one closes the connection with code 1009 and gives `error.TooLarge`.
+- `ws.close()` sends a close frame with code 1000, waits up to 2 seconds for that of the server, and closes the socket. `ws.close(code, reason)` takes 1000 or 3000 to 4999.
+- `ws.set_timeout(t)` bounds the wait of `recv` with `error.TimedOut`, after which the connection stays usable, even in the middle of a message in pieces. `Options.timeout` bounds the connection and the handshake. A fiber waiting in `recv` holds the connection, so to send and receive in turn, bound `recv` and send between the calls.
+- `Options.headers` and `Options.protocols` go with the request, and `ws.protocol()` tells the subprotocol that the server chose. `websocket.connect(url, opts, &&diag)` tells in `diag.msg` why a handshake failed, such as `The server answered 401 Unauthorized.`.
+
+A server that breaks the protocol (a masked frame, a text message that is not UTF-8) closes the connection with code 1002 or 1007 and gives `error.Protocol`. A connection that ends without a close frame gives `error.Closed`, with `close_code()` 1006.
 
 ### IP addresses.
 `net.parse_ip(text)` reads an IPv4 address (`192.0.2.1`) or an IPv6 address (`2001:db8::1`, `::ffff:192.0.2.1`) into a `net.IpAddr`, as Go's `netip.ParseAddr` and Python's `ipaddress.ip_address`. A part with a leading zero (`01.2.3.4`), a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`. `text()` and `str(ip)` write the address back in the short form of RFC 5952: lower case, with the longest run of zero groups as `::`.

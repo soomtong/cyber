@@ -3871,7 +3871,7 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
 /// and the index of the branch that did not run is not known, so the place cannot be marked (N-319).
 fn checkBranchIndexes(c: *cy.Chunk, init: *ir.Expr) !void {
     const node = unheldLocal(c, init) orelse return;
-    return c.reportErrorFmt("`{}` borrows into the elements of a list at a computed index in a branch, so the borrow cannot be checked while a local keeps it. Compute the index in a statement before this one.", &.{v(c.nodeString(node))}, node);
+    return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again after the statement (a computed index or a call), so the borrow cannot be checked while a local keeps it. Compute the index or the list in a statement before this one.", &.{v(c.nodeString(node))}, node);
 }
 
 /// The entry of `Chunk.alias_branch_locals` for the hidden local that `expr` reads.
@@ -3944,6 +3944,9 @@ pub fn branchUnmarked(c: *cy.Chunk, expr: *ir.Expr) anyerror!bool {
             while (try sliceOfPlace(c, cur)) |slice| {
                 if ((!slicePath(c, slice, null) or readsStmtLocal(c, slice)) and isManagedSlice(c, slice.type) and
                     elemType(slice).isManaged()) return true;
+                // A span that a `scope` call returned over elements that are not those of a list it lends (N-323).
+                if (isMarkedSpan(c, slice.type) and elemType(slice).isManaged() and tempCallUnder(c, slice) != null and
+                    !try spanElemsMarked(c, slice)) return true;
                 cur = slice;
             }
         },
@@ -5762,12 +5765,20 @@ fn slicePath(c: *cy.Chunk, expr: *ir.Expr, writes: ?usize) bool {
     }
 }
 
-/// Whether the elements of the span `span` that a `scope` call returned are those of a list that the call borrows and
-/// that `places` marks (`xs` of `xs.span()`). A span of the elements of an inner list (`a[0].span()`) is not (N-323).
-fn spanElemsMarked(c: *cy.Chunk, span: *ir.Expr, places: []const BorrowedPlace) bool {
+/// Whether the elements of the span `span` that a `scope` call returned are those of a list that the `scope` argument
+/// lends, which the statement marks (`xs` of `xs.span()`). A span of the elements of an inner list (`a[0].span()` of
+/// `a &[][]It`) is not (N-323). Like the other `scope` calls, a list of the same elements further inside the argument
+/// is not told apart (N-325).
+fn spanElemsMarked(c: *cy.Chunk, span: *ir.Expr) !bool {
+    const call = tempCallUnder(c, span) orelse return false;
+    const arg = scopeArgOf(call) orelse return false;
+    var lent: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer lent.deinit(c.alloc);
+    try collectArgSlices(c, arg, call.type, &lent);
     const elem_t = elemType(span);
-    for (places) |q| {
-        if (isManagedSlice(c, q.place.type) and elemType(q.place) == elem_t) return true;
+    for (lent.items) |q| {
+        if (!isManagedSlice(c, q.place.type) and !isMarkedSpan(c, q.place.type)) continue;
+        if (elemType(q.place) == elem_t) return true;
     }
     return false;
 }
@@ -6349,7 +6360,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                     return c.reportErrorFmt("`{}` borrows into the elements of a list that a branch expression gives, so the borrow cannot be checked while a local keeps it. Keep the value of the branch expression in a local first.", &.{v(placeText(c, pl.node))}, pl.node);
                 }
                 if (!slicePath(c, list, null)) {
-                    return c.reportErrorFmt("`{}` borrows into the elements of a list at a computed index in a branch, so the borrow cannot be checked while a local keeps it. Compute the index in a statement before this one.", &.{v(c.nodeString(list.node))}, list.node);
+                    return c.reportErrorFmt("`{}` borrows into the elements of a list in a branch that cannot be found again after the statement (a computed index or a call), so the borrow cannot be checked while a local keeps it. Compute the index or the list in a statement before this one.", &.{v(c.nodeString(list.node))}, list.node);
                 }
                 try places.append(c.alloc, .{ .place = list, .ex = pl.ex, .node = pl.node, .slice = true, .elems = true });
             }
@@ -6405,7 +6416,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 // So does the result of a call that an argument took (`pick(&firstl(&ys)[0])`, N-321). A loop marks its
                 // iterable itself.
                 if (place_idx < branch_start and (slice.node.type() == .callExpr or tempCallUnder(c, slice) != null) and
-                    (isManagedSlice(c, slice.type) or (isMarkedSpan(c, slice.type) and !spanElemsMarked(c, slice, places.items))) and
+                    (isManagedSlice(c, slice.type) or (isMarkedSpan(c, slice.type) and !try spanElemsMarked(c, slice))) and
                     elemType(slice).isManaged())
                 {
                     return c.reportErrorFmt("`{}` borrows into the elements of a list that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the list in a local first.", &.{v(placeText(c, place.node))}, place.node);

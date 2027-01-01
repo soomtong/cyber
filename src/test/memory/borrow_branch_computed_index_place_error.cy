@@ -12,7 +12,7 @@ fn main():
     print(v.*)
 
 --cytest: error
---CompileError: `&ys[k + 0][0]` borrows into the elements of a list at a computed index in a branch, so the borrow cannot be checked while a local keeps it. Compute the index in a statement before this one.
+--CompileError: `&ys[k + 0][0]` borrows into the elements of a list in a branch that cannot be found again after the statement (a computed index or a call), so the borrow cannot be checked while a local keeps it. Compute the index or the list in a statement before this one.
 --
 --@MainPath():11:24:
 --    v := &(if (k == 0) &ys[k + 0][0] else &ys[1][0]).ns[0]

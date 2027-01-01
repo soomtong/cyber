@@ -228,7 +228,7 @@
 
 - `if` · `switch` 식의 가지나 `?else`가 계산된 인덱스로 리스트 원소를 빌리고 지역 변수가 그것을 잡으면
   (`v := if (c) &ys[k + 1][0] else &ys[0][0]`) 표시가 빠져 해제된 메모리를 읽을 수 있었다(N-319). 이제 컴파일 오류다:
-  '`&ys[k + 1][0]` borrows into the elements of a list at a computed index in a branch, ...'. 인덱스를 앞 문장에서 계산한다.
+  '`&ys[k + 1][0]` borrows into the elements of a list in a branch that cannot be found again after the statement (a computed index or a call), ...'. 인덱스를 앞 문장에서 계산한다.
   `switch` 캡처를 인덱스로 쓰는 가지, `?.` 체인, 그런 가지를 품은 값, 그런 가지를 도는 `for`도 같다.
 - 가지 식이 준 리스트를 다시 인덱싱한 자리(`v := &(if (c) &ys[0] else &ys[1])[0].ns[0]`)를 지역 변수가 잡으면 안쪽
   리스트가 표시되지 않아 해제된 메모리를 읽을 수 있었다(N-320). 이제 가지들의 리스트를 표시해 바꾸면 panic한다.
@@ -239,7 +239,9 @@
   해제된 메모리를 읽을 수 있었다(N-321). 이제 '... borrows into the elements of a list that cannot be found again
   after the statement, ...' 오류다. 리스트를 지역 변수에 먼저 둔다(`r := firstl(&ys)`). 다른 호출의 인자로 쓴
   꼴(`pick(&firstl(&ys)[0])`), 맵의 지역 변수가 아닌 키(`&m[h.name][0]`), 안쪽 리스트의 span을 돌려주는 호출
-  (`&spi(&ys)[0].ns[0]`, `spi`가 `a[0].span()`)도 같다(N-323).
+  (`&spi(&ys)[0].ns[0]`, `spi`가 `a[0].span()`)도 같다(N-323). 가지 안의 같은 꼴은 '... borrows into the elements
+  of a list in a branch that cannot be found again after the statement (a computed index or a call), ...' 오류다(계산
+  인덱스의 가지 오류도 이 문구로 바뀌었다).
 - `for`가 `scope` 호출이 준 리스트나 계산 인덱스의 리스트를 돌면(`for firstl(&ys) |&it|`, `for rows[k - 1] |&r|`)
   그 버퍼가 표시되지 않아, 본문에서 복사본으로 원소를 바꾸면 캡처에서 빌린 자리가 해제된 메모리를 읽을 수 있었다
   (N-324). 이제 루프가 버퍼를 표시해 그런 쓰기는 panic한다.

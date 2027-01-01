@@ -2087,8 +2087,9 @@ the end of the statement, so its index is kept in the statement too. The same ho
 borrows (`v := &inner(&ys[k + 1][0]).*`). A branch of an `if` or a `switch` expression or of `?else` that borrows an
 element of an inner list at a computed index cannot be kept in a local, since the index of the branch that did not run
 is not known (a computed index of the outermost list, `&zs[k + 1].ns[0]`, is fine):
-`v := if (c) &ys[k + 1][0] else &ys[0][0]` is the error '`&ys[k + 1][0]` borrows into the elements of a list at a
-computed index in a branch, so the borrow cannot be checked while a local keeps it. ...'. An element of a list that
+`v := if (c) &ys[k + 1][0] else &ys[0][0]` is the error '`&ys[k + 1][0]` borrows into the elements of a list in a
+branch that cannot be found again after the statement (a computed index or a call), ...'. So is a list that a `scope`
+call returns in a branch. An element of a list that
 a branch borrows (`v := &(if (c) &ys[0] else &zs)[0].ns[0]`) holds the lists of both branches. A list that a branch
 does not borrow itself (a local borrow `r`, a call, the option of `?else`) or one further inside the branch value
 (`(if (c) w1 else w2).rows[0]`) cannot be found again, and keeping its element is the error '... borrows into the

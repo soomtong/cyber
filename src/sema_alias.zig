@@ -3212,6 +3212,7 @@ fn literalLeaves(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.
 /// - A `scope` call (`h.xs.span()`, `h.*.firstm()`) is marked as the iterable of a loop (`markScopeCalls`). A call that
 ///   marks its receiver while the statement runs is not marked again: an exclusive receiver would meet its own mark.
 pub fn markLiteralBorrows(c: *cy.Chunk, expr: *ir.Expr, evaluated: bool) !void {
+    if (!evaluated) try noteIterKeeps(c, expr, 0);
     const root = literalRoot(c, expr) orelse return;
     var leaves: std.ArrayListUnmanaged(*ir.Expr) = .empty;
     defer leaves.deinit(c.alloc);
@@ -6773,6 +6774,50 @@ fn scopeCalleeOf(c: *cy.Chunk, call: *ir.Expr) ?ScopeCallee {
         else => return null,
     };
     return .{ .trait = .{ .trait = generic, .idx = data.vtable_idx } };
+}
+
+/// Records the `scope` calls whose results the iterable of a loop or the control of a `switch` `expr` keeps to the end
+/// of the statement (`for h.fst() |&v|`, `for h.fst().ns |&v|`, `switch h.fst(): case .a |it|`, N-332). The loop marks
+/// the lists that the call lends, not a list inside their elements (`Func.scope_inner`), also for a span that it goes
+/// over by value.
+fn noteIterKeeps(c: *cy.Chunk, expr_: *ir.Expr, depth: usize) anyerror!void {
+    if (depth > 32) return;
+    const expr = substOrig(c, expr_);
+    switch (expr.code) {
+        .lift => try noteIterKeeps(c, expr.cast(.lift).child, depth + 1),
+        .init_case => try noteIterKeeps(c, expr.cast(.init_case).child, depth + 1),
+        .field => try noteIterKeeps(c, expr.cast(.field).rec, depth + 1),
+        .deref => try noteIterKeeps(c, expr.cast(.deref).expr, depth + 1),
+        .address_of => try noteIterKeeps(c, expr.cast(.address_of).expr, depth + 1),
+        .unwrap_nz => try noteIterKeeps(c, expr.cast(.unwrap_nz).option, depth + 1),
+        .unwrap_addr => try noteIterKeeps(c, expr.cast(.unwrap_addr).choice, depth + 1),
+        .case => try noteIterKeeps(c, expr.cast(.case).child, depth + 1),
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |arg| {
+                if (arg.type.info.borrow_only or isBorrowType(arg.type)) try noteIterKeeps(c, arg, depth + 1);
+            }
+        },
+        .local => {
+            if (tempSrc(c, expr)) |src| return noteIterKeeps(c, src, depth + 1);
+            // A literal kept in a hidden local of the statement to be addressed (`W{p: h.fst()}.p.ns`).
+            const id = liveLocalOfIr(c, expr.cast(.local).id) orelse return;
+            const local = c.varStack.items[id];
+            if (!local.inner.local.hidden) return;
+            const init = local.inner.local.declIrStart.cast(.declare_local).init orelse return;
+            if (init.code == .init or init.code == .init_case or init.code == .lift) try noteIterKeeps(c, init, depth + 1);
+        },
+        .call, .call_trait => {
+            if (scopeCalleeOf(c, expr) != null) {
+                if (expr.type.info.borrow_only or isBorrowType(expr.type)) try noteScopeKeep(c, expr, false);
+            }
+            // The receiver of a builtin (`h.fst().span()`, `h.fst()[0]`), or the argument of a `scope` call.
+            if (scopeArgOf(expr)) |arg| {
+                if (arg.type.info.borrow_only or isBorrowType(arg.type)) try noteIterKeeps(c, arg, depth + 1);
+            }
+        },
+        else => {},
+    }
 }
 
 /// Records a `scope` call whose result a local or a loop keeps (`Compiler.scope_keeps`).

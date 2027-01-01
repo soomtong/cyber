@@ -280,7 +280,8 @@
   '`h.fst()` can borrow into a list inside an element of a list or a vector that `fst` is lent, which the call does not
   mark, ...' 오류다. 벡터 필드 안의 리스트(`&e.vs[0][0]`)도 호출이 표시하지 않아 같다(N-326). 판정은 함수 본문의
   `return`에서 정하고(다른 `scope` 호출을 거치면 그 함수를 따라간다), 잡지 않고 쓰는 호출(`print(h.fst().ns[0])`)은
-  그대로다. 안쪽 리스트를 지역 변수에 먼저 둔다(`its := h.es[0].items`).
+  그대로다. 안쪽 리스트를 지역 변수에 먼저 둔다(`its := h.es[0].items`). 루프 · `switch`가 결과를 바로 잡는 꼴(`for
+  h.fst() |&v|`, `for h.fst().ns |&v|`, 값으로 도는 span, `switch h.fst(): case .a |it|`)은 빠져 있었다(N-332).
 - `for`가 `scope` 호출이 준 리스트나 계산 인덱스의 리스트를 돌면(`for firstl(&ys) |&it|`, `for rows[k - 1] |&r|`)
   그 버퍼가 표시되지 않아, 본문에서 복사본으로 원소를 바꾸면 캡처에서 빌린 자리가 해제된 메모리를 읽을 수 있었다
   (N-324). 이제 루프가 버퍼를 표시해 그런 쓰기는 panic한다. span을 값으로 도는 루프(`for us[k + 0].span() |it|`, 가지가

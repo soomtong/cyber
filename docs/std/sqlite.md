@@ -26,7 +26,7 @@ fn main() -> !void:
 | Name | What it does |
 | --- | --- |
 | `open(path)`, `open(path, opts)`, `open(path, opts, &&why)` | A `Conn`. `':memory:'` is a database in memory; `file:` URIs work. |
-| `Options{readonly, create, busy_timeout, foreign_keys}` | How to open. `busy_timeout` is 5 s and `foreign_keys` on by default. |
+| `Options{readonly, create, busy_timeout, foreign_keys, wal}` | How to open. `busy_timeout` is 5 s and `foreign_keys` on by default. `wal` puts the database in WAL mode. |
 | `exec(sql)`, `exec(sql, args)` | Runs a statement and returns the rows it changed. Without arguments `sql` may hold several. |
 | `query(T, sql, args)`, `query_one(T, sql, args)` | Rows into structs (by column name), a single column type, `Value` or `Row`. |
 | `transaction(f)` | Runs `f` between `BEGIN` and `COMMIT`, rolls back on an error. Inside, a savepoint. |
@@ -55,7 +55,7 @@ key, 787 for a foreign key, 1 for a syntax error; `code && 0xff` is the primary 
 `offset` in the SQL. A database that another connection keeps locked past `busy_timeout` is `error.Busy` (code 5).
 
 A call runs to its end on the thread: it does not let other fibers run while it waits for the disk or a lock. A server
-that writes from many handlers keeps statements short, or uses `PRAGMA journal_mode = WAL` so that readers do not wait
+that writes from many handlers keeps statements short, or opens with `{wal: true}` so that readers do not wait
 for a writer. One process writes at a time; for a backend of many processes use `postgres`.
 
 `transaction` begins with `BEGIN IMMEDIATE`, which takes the write lock at once, so that it waits up to `busy_timeout`
@@ -65,5 +65,11 @@ is `error.Server`; a `COMMIT` that fails, as for a deferred foreign key, rolls i
 
 A pool needs a database file: `sqlite.pool(':memory:')` is `error.InvalidArgument`, since each connection would have a
 database of its own.
+
+`{wal: true}` sets `PRAGMA journal_mode = WAL` and `PRAGMA synchronous = NORMAL`. The mode stays in the file, with a
+`-wal` and a `-shm` file next to it; a database in memory is `error.Server`. `synchronous` is a setting of the
+connection, and `NORMAL` can lose the last commits on a power loss (the database stays whole). WAL is what Litestream needs to replicate
+a database: run the program under `litestream replicate -exec`, and do not checkpoint with `TRUNCATE` yourself (the
+manual's [SQLite](../docs.md#sqlite) has a systemd unit). `VACUUM INTO` writes a consistent copy while the program runs, to a file that is not there yet.
 
 The wasm build of Cyber has no SQLite: `open` is `error.Server`.

@@ -234,4 +234,50 @@ slow.close()
 if os.file_exists(path):
     os.remove_file(path)!
 
+-- WAL: the mode stays in the file, and a reader does not wait for a writer.
+wal_path := os.temp_dir() + '/cyber_sqlite_wal_%{os.pid()}.db'
+for {'', '-wal', '-shm'} |ext|:
+    if os.file_exists(wal_path + ext):
+        os.remove_file(wal_path + ext)!
+w := sqlite.open(wal_path, {wal: true})!
+t.eq('wal', w.query_one(str, 'PRAGMA journal_mode')!)
+-- 1 is NORMAL.
+t.eq(1, w.query_one(int, 'PRAGMA synchronous')!)
+_ = w.exec('CREATE TABLE t(x INTEGER)')!
+_ = w.exec('INSERT INTO t VALUES (1)')!
+reader := sqlite.open(wal_path, {readonly: true, wal: true})!
+-- A writer commits while a reader is in a transaction, which the rollback journal would refuse; the reader keeps its
+-- snapshot until it ends.
+_ = reader.exec('BEGIN')!
+t.eq(1, reader.query_one(int, 'SELECT count(*) FROM t')!)
+eager := sqlite.open(wal_path, {busy_timeout: none})!
+t.eq(1, eager.exec('INSERT INTO t VALUES (2)')!)
+t.eq(1, reader.query_one(int, 'SELECT count(*) FROM t')!)
+_ = reader.exec('COMMIT')!
+t.eq(2, reader.query_one(int, 'SELECT count(*) FROM t')!)
+eager.close()
+-- A later connection without the option finds the mode in the file.
+later := sqlite.open(wal_path)!
+t.eq('wal', later.query_one(str, 'PRAGMA journal_mode')!)
+later.close()
+reader.close()
+w.close()
+for {'', '-wal', '-shm'} |ext|:
+    if os.file_exists(wal_path + ext):
+        os.remove_file(wal_path + ext)!
+
+-- A read-only connection leaves a database in the rollback journal as it is.
+plain_path := os.temp_dir() + '/cyber_sqlite_plain_%{os.pid()}.db'
+begin:
+    made := sqlite.open(plain_path)!
+    _ = made.exec('CREATE TABLE t(x INTEGER)')!
+    ro2 := sqlite.open(plain_path, {readonly: true, wal: true})!
+    t.eq('delete', ro2.query_one(str, 'PRAGMA journal_mode')!)
+os.remove_file(plain_path)!
+
+-- A database in memory cannot use WAL.
+var why3 sqlite.ServerError = {}
+t.eq(error.Server, sqlite.open(':memory:', {wal: true}, &&why3).unwrap_error())
+t.eq('The database cannot use WAL: its journal mode stays `memory`.', why3.message)
+
 --cytest: pass

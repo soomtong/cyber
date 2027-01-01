@@ -63,6 +63,22 @@
   `cli.zig`를 쓰지 않아 영향이 없다.
 - 정리: `Conn`이 `@deinit` 없이 쓸려 가면(panic) `thread_add_cleanup`의 정리가 `sqlite3_close_v2`를 부른다.
 
+## WAL과 Litestream (2027-01-02)
+
+- `Options.wal`(기본 끔): 열 때 `PRAGMA journal_mode = WAL`과 `PRAGMA synchronous = NORMAL`. WAL이면 읽기가 쓰기를
+  기다리지 않고, NORMAL은 WAL에서 안전한(전원이 나가면 마지막 커밋 몇 개를 잃을 수 있지만 DB는 깨지지 않는) 흔한 짝이다
+  (Rails 7.1 기본, better-sqlite3 · Bun 문서의 권장). 답이 `wal`이 아니면(`:memory:`, 임시 DB, `immutable=1` · `nolock=1` URI) `error.Server`로
+  알린다. 요청한 WAL이 조용히 무시되지 않게 한다. `synchronous`는 연결 설정이라 옵션 없이 연 연결은 WAL + FULL이다.
+- rollback → WAL 전환은 DB를 혼자 가져야 하는데, 다른 연결이 쓰는 중이면 SQLite가 busy handler를 거치지 않고 바로
+  `SQLITE_BUSY`다. 그래서 `busy_timeout`까지 10 ms씩 다시 해 본다(서버의 워커들이 새 파일을 동시에 여는 경우).
+- 기본을 켜지 않는 까닭: WAL은 `-wal` · `-shm` 파일을 곁에 두고, 네트워크 파일 시스템에서는 쓸 수 없고, 한 번 켜면 DB
+  파일에 남는다. 스크립트가 파일 하나를 만들고 마는 흔한 경우에는 기본 journal이 맞다. Python · rusqlite · Bun도 기본은
+  그대로다.
+- 읽기 전용 연결은 `journal_mode`를 바꿀 수 없으므로 `wal`을 건너뛴다(이미 WAL인 파일은 그대로 읽는다).
+- Litestream은 바깥 프로세스라 모듈이 할 일은 WAL과 `busy_timeout`(기본 5초: Litestream이 체크포인트에 잠금을 잠깐
+  잡는다)뿐이다. 앱이 `wal_checkpoint(TRUNCATE)`를 부르지 않는다. 운영 예(`litestream replicate -exec`, 시작 전
+  `restore -if-replica-exists`)는 매뉴얼 SQLite 절에 둔다.
+
 ## 남은 것
 
 - 큰 결과를 한 줄씩 읽는 커서, prepared statement 캐시, 사용자 함수(`create_function`), 백업 API, `sqlite3_interrupt`로

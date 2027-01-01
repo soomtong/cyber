@@ -11475,8 +11475,30 @@ print(db.query_one(int, 'SELECT count(*) FROM users')!)        --> 2
 - `Options.foreign_keys` turns on the checks of `REFERENCES`, which SQLite leaves off by default. `Options.busy_timeout` (5 s) is how long a statement waits for a lock that another connection holds before it is `error.Busy` (code 5); `none` does not wait.
 - `db.transaction(f)` runs `f` between `BEGIN IMMEDIATE` and `COMMIT` and rolls back when `f` returns an error; inside, it is a savepoint. `IMMEDIATE` takes the write lock at the start, so that waiting for another writer follows `busy_timeout` (a read-only connection uses `BEGIN`). As in MySQL and unlike in PostgreSQL, a failed statement does not end the transaction, so `f` may handle it and go on. A transaction that SQLite rolled back by itself, or that `f` ended, is `error.Server`, and a `COMMIT` that fails, as for a deferred foreign key, is rolled back.
 - `sqlite.pool(path)` lends connections to the fibers of a thread, and a pool sent to another thread is a new one there, as with `postgres.pool`. It needs a file: `':memory:'` is `error.InvalidArgument`, since each connection would have its own database.
-- A call runs to its end on the thread and does not let other fibers run while it waits for the disk or a lock. One process writes at a time: a server that writes from many handlers keeps its statements short and may use `PRAGMA journal_mode = WAL`, so that readers do not wait for the writer. A backend of many processes is better served by `postgres`.
+- A call runs to its end on the thread and does not let other fibers run while it waits for the disk or a lock. One process writes at a time: a server that writes from many handlers keeps its statements short and opens the database with `{wal: true}`, so that readers do not wait for the writer. A backend of many processes is better served by `postgres`.
 - SQLite is built with `SQLITE_THREADSAFE=2` (a connection is used by one thread at a time), without loading extensions from files, without strings in double quotes as identifiers, and with FTS5, R*Tree and the math functions. It adds about 1.4 MB to the program. The wasm build has no SQLite: `open` is `error.Server`.
+
+`{wal: true}` puts the database in WAL mode (`PRAGMA journal_mode = WAL`). The mode stays in the file, which gets a `-wal` and a `-shm` file next to it, so keep the three together. The connection also gets `PRAGMA synchronous = NORMAL`, the usual pair: a power loss can cost the last commits, but the database stays whole. That is a setting of the connection, so open each connection with `{wal: true}` (a pool does this for each of its connections). A database that cannot use WAL, such as one in memory, is `error.Server`. WAL does not work on a network file system.
+
+A database in WAL mode can be copied to S3 or another store as it changes with [Litestream](https://litestream.io), a process of its own next to the program. The program needs no change besides `{wal: true}`; it should not run `PRAGMA wal_checkpoint(TRUNCATE)` itself, and the default `busy_timeout` of 5 s covers the moments in which Litestream holds a lock. A systemd unit restores the database when the disk is new, then runs the program under Litestream:
+```ini
+# /etc/systemd/system/app.service
+[Service]
+User=app
+ExecStartPre=/usr/local/bin/litestream restore -if-db-not-exists -if-replica-exists /srv/app/app.db
+ExecStart=/usr/local/bin/litestream replicate -exec "/usr/local/bin/cyber /srv/app/main.cy"
+# LITESTREAM_ACCESS_KEY_ID and LITESTREAM_SECRET_ACCESS_KEY, in a file that only root reads
+EnvironmentFile=/etc/app/env
+Restart=always
+```
+```yaml
+# /etc/litestream.yml, for Litestream 0.5 (0.3 takes a list `replicas:`)
+dbs:
+  - path: /srv/app/app.db
+    replica:
+      url: s3://my-bucket/app
+```
+With `-exec`, Litestream runs the program as its child and ends when the program ends. For a copy now and then without Litestream, `db.exec('VACUUM INTO ?', {.str(path)})!` writes a consistent copy while the program runs. A file that is already at `path` is `error.Server`, so put the date in the name, and it cannot run inside a transaction.
 
 ### TLS sessions.
 The `tls` module is a TLS 1.3 and 1.2 client that works on bytes, with the TLS of Zig's standard library. It owns no socket: the program sends what the session gives and gives it what comes. So a fiber waits for its own socket as it does without TLS, and a protocol that starts in clear text can turn private midway, as PostgreSQL does after `SSLRequest`. [`postgres`](#tls) uses it; [`http`](#http-requests) has its own HTTPS.

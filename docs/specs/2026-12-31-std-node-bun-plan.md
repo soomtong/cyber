@@ -170,7 +170,7 @@
 - 정할 것(사용자, 7절): `cyber test` 서브커맨드인지 `test` 모듈 함수(`test.run`)인지.
 - 메모: 기존 behavior 시험 틀(`behavior_test.zig`)과는 별개다. 사용자 스크립트용이다.
 
-### 4.2 `archive` 모듈 (7절 결정 대기)
+### 4.2 `archive` 모듈 (std 내장, 2027-01-02 결정)
 
 - Bun `Archive`, Python `tarfile` · `zipfile` · `shutil.make_archive`, Rust `tar` · `zip`, Go `archive/tar` · `zip`.
 - 초안: `archive.extract(path, dest)` · `archive.create(dest, files, {format: .tar_gz})` · 항목 반복자.
@@ -215,12 +215,12 @@
 - 범위: 의사 터미널로 프로그램 띄우기, 읽기 · 쓰기, 창 크기, `expect(pattern)`(`regex`) 보조.
 - 메모: POSIX `posix_openpt` · `forkpty`, Windows ConPTY. `os.cmd`와 프로세스 정리 규칙을 맞춘다.
 
-### 4.8 `xml` (7절 결정 대기)
+### 4.8 `xml` (std 내장, 2027-01-02 결정)
 
 - Bun `XML`, Python `xml.etree.ElementTree`, Rust `quick-xml`, Go `encoding/xml`.
 - 범위: XML 1.0 파싱(DTD · 외부 엔티티는 거부, XXE · 엔티티 폭탄 방지) · 직렬화, 요소 트리, 간단한 경로 찾기.
 
-### 4.9 S3 클라이언트 (7절 결정 대기)
+### 4.9 S3 클라이언트 (공식 패키지로 미룸: 패키지 시스템 논의 뒤, 2027-01-02 결정)
 
 - Bun `S3Client`, Python `boto3`, Rust `aws-sdk-s3` · `rust-s3`.
 - 범위: SigV4 서명(`hash.hmac` · `sha256`), get · put · list · delete · head · presign, 멀티파트는 둘째. S3 호환(MinIO ·
@@ -237,7 +237,7 @@
 | `sqlite` + DB 공통 트레이트 | `bun:sqlite` · `node:sqlite` · `Bun.SQL` | amalgamation을 실을지(약 1.5 MB, 끌 수 있게), `postgres` · `mysql`과 공유할 트레이트 |
 | CLI 권한 플래그 | Node `--permission`, Deno | 기본 허용인지 기본 거부인지, 임베딩 옵션과의 관계 |
 | `secrets` | Bun `secrets` | Linux libsecret(D-Bus) 의존을 받을지 |
-| `markdown` | Bun `markdown` | std인지 패키지인지, CommonMark 범위 |
+| `markdown` | Bun `markdown` | 공식 패키지로(패키지 시스템 논의 뒤, 2027-01-02 결정), CommonMark 범위 |
 
 ## 6. 순서와 병렬화
 
@@ -257,7 +257,9 @@
 2. CLI가 `.env`를 저절로 읽을지(3.1). 권하는 답은 아니다(명시 호출만).
 3. 암호 · 서명을 `hash`에 넣을지 `crypto` 모듈로 뺄지(4.4). 답: 새 `crypto` 모듈, `hash`는 그대로(2027-01-01 사용자).
 4. 테스트 러너를 `cyber test` 서브커맨드로 둘지 `test` 모듈 함수로 둘지(4.1). 답: 본체는 `test.run`, 입구는 얇은 `cyber test`(2027-01-01 사용자).
-5. `archive` · `xml` · `markdown` · S3를 std에 둘지 공식 패키지(URL import)로 뺄지(4.2 · 4.8 · 4.9 · 5절).
+5. `archive` · `xml` · `markdown` · S3를 std에 둘지 공식 패키지(URL import)로 뺄지(4.2 · 4.8 · 4.9 · 5절). 답:
+   `archive` · `xml`은 std에 내장, `markdown` · S3는 나중에 공식 패키지로. 그 전에 패키지 시스템을 논의한다(2027-01-02
+   사용자).
 6. 3단계 항목: `Bun.$`, 단일 실행 파일, `sqlite` + DB 트레이트, 권한 플래그, `secrets`.
 7. 12월에 뺀 raw 키 입력(`project_std_stdin.md` 11)을 3.5와 함께 다시 넣을지.
 
@@ -274,11 +276,11 @@
 - [x] 3.9 `uuid5` · `uuid7`(2027-01-01, `project_std_random.md` 끝 절)
 - [x] 3.10 쿠키 · CSRF(2027-01-01, `project_http_cookie_csrf.md`)
 - [x] 4.1 테스트 러너 + `diff` + `bench`(2027-01-01, `project_std_diff.md` · `project_test_runner.md`)
-- [ ] 4.2 `archive`(결정 대기)
+- [ ] 4.2 `archive`(std 내장)
 - [x] 4.3 `cron`(2027-01-01, 파싱 · `next` · `wait`, `project_std_cron.md`. OS 등록은 셋째 단계로 남김)
 - [x] 4.4 `crypto` 확장(2027-01-01, 새 모듈, `project_std_crypto.md`. 비밀번호로 키 만들기는 남김)
 - [x] 4.5 DNS 질의(2027-01-01, 새 모듈 `dns`, `project_std_dns.md`. Windows 서버 목록은 Windows PC에서 확인 남음)
 - [x] 4.6 WebSocket 클라이언트
 - [ ] 4.7 PTY
-- [ ] 4.8 `xml`(결정 대기)
-- [ ] 4.9 S3(결정 대기)
+- [ ] 4.8 `xml`(std 내장)
+- [ ] 4.9 S3(공식 패키지로 미룸, 패키지 시스템 논의 뒤)

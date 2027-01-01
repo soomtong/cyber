@@ -121,6 +121,9 @@
 
 ## 표준 모듈
 
+- `sqlite.Options.wal`: 열 때 `journal_mode = WAL`과 `synchronous = NORMAL`. WAL이 안 되는 DB(메모리)는 `error.Server`.
+  매뉴얼 SQLite 절에 Litestream 운영 예(systemd, `replicate -exec`, `restore`)를 더했다.
+
 - `http_server`: 스트리밍 응답 `Response.stream`(chunked, 연결의 fiber에서 도는 함수가 `Stream.write`), SSE
   `http_server.events(fn)`과 `Stream.event` · `comment` · `stopping`, 101 뒤에 연결을 넘기는 `Response.takeover`.
 - `websocket.upgrade(req, handler[, UpgradeOptions])`: `http_server` 요청을 WebSocket으로 받는 서버 쪽. 서브프로토콜

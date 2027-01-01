@@ -1,5 +1,6 @@
 use binary
 use meta
+use os
 use pools 'pool'
 use time
 
@@ -76,6 +77,14 @@ type Options:
     --| Checks the `REFERENCES` of tables (`PRAGMA foreign_keys = ON`). SQLite leaves it off by default; this module
     --| turns it on.
     foreign_keys bool = true
+    --| Puts the database in WAL mode (`PRAGMA journal_mode = WAL`): readers do not wait for a writer, and a replicator
+    --| such as Litestream can follow the changes. The mode stays in the file, which gets a `-wal` and a `-shm` file
+    --| next to it. The connection also gets `PRAGMA synchronous = NORMAL`, which a power loss can cost the last commits
+    --| (the database stays whole); it is a setting of the connection, so one opened without `wal` runs the WAL with
+    --| `FULL`. A database that cannot use WAL (in memory, a temporary one, a `file:` URI with `immutable=1` or
+    --| `nolock=1`) is `error.Server`. A read-only connection leaves the mode as it is. The first switch waits up to
+    --| `busy_timeout` for other connections.
+    wal bool = false
 
 --| An argument of a statement. A `bool` is stored as 1 or 0, as SQLite has no boolean type.
 type Param enum:
@@ -192,7 +201,33 @@ fn open(path str, opts Options, why &&ServerError) -> Error!Conn:
         _ = c.exec('PRAGMA foreign_keys = ON') !else |err|:
             why.* = c.w.last ?else ServerError{message: 'The connection failed: %{err}.'}
             return err
+    if opts.wal and !opts.readonly:
+        mode := c.switch_wal(opts.busy_timeout) !else |err|:
+            why.* = c.w.last ?else ServerError{message: 'The connection failed: %{err}.'}
+            return err
+        -- SQLite answers with the mode that it took. A database in memory keeps `memory`, silently.
+        if mode.lower() != 'wal':
+            why.* = ServerError{message: 'The database cannot use WAL: its journal mode stays `%{mode}`.'}
+            return error.Server
+        _ = c.exec('PRAGMA synchronous = NORMAL') !else |err|:
+            why.* = c.w.last ?else ServerError{message: 'The connection failed: %{err}.'}
+            return err
     return c
+
+-- The switch to WAL needs the database to itself. SQLite does not call the busy handler when another connection is
+-- writing, so it is tried again here until `timeout`.
+-fn (&&Conn) switch_wal(timeout ?time.Duration) -> Error!str:
+    end := time.monotonic() + (timeout ?else time.millis(0))
+    while:
+        mode := self.query_one(str, 'PRAGMA journal_mode = WAL') !else |err|:
+            if err != error.Busy or time.monotonic() >= end:
+                return err
+            -- Like the busy handler of SQLite, the wait holds the thread.
+            os.sleep(10 * 1000000) !else:
+                pass
+            continue
+        return mode
+    return error.Busy
 
 --| Closes the connection. A call after it is `error.Closed`.
 fn (&&Conn) close():

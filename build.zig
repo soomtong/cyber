@@ -309,9 +309,11 @@ fn run_lib_standalone_test(b: *std.Build, path: []const u8, lib_bin: std.Build.L
     setMainStack(main);
     main.root_module.addObjectFile(lib_bin);
     main.root_module.link_libc = true;
-    // The static lib does not carry its system libraries: `fiber_wait.zig` calls `WSAPoll`.
+    // The static lib does not carry its system libraries: `fiber_wait.zig` calls `WSAPoll`, and the roots of `tls`
+    // (`zig_tls/Certificate/Bundle.zig`) come from the certificate store of `crypt32`.
     if (rtarget.result.os.tag == .windows) {
         main.root_module.linkSystemLibrary("ws2_32", .{});
+        main.root_module.linkSystemLibrary("crypt32", .{});
     }
 
     var run = b.addRunArtifact(main);
@@ -857,15 +859,16 @@ fn buildLib(b: *std.Build, lib_mod: *std.Build.Module, opts: Options) !*std.Buil
         lib.export_table = true;
     }
 
-    // The VM polls the sockets of fibers with `WSAPoll` (`fiber_wait.zig`), also without the CLI.
+    // The VM polls the sockets of fibers with `WSAPoll` (`fiber_wait.zig`), also without the CLI. The `tls` module
+    // reads its roots from the certificate store (`crypt32`), also in the library.
     if (target.os.tag == .windows) {
         lib.root_module.linkSystemLibrary("ws2_32", .{});
+        lib.root_module.linkSystemLibrary("crypt32", .{});
     }
 
     if (opts.cli) {
         if (target.os.tag == .windows) {
             lib.root_module.linkSystemLibrary("ole32", .{});
-            lib.root_module.linkSystemLibrary("crypt32", .{});
 
             if (target.abi == .msvc) {
                 lib.root_module.linkSystemLibrary("advapi32", .{});

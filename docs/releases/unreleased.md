@@ -347,7 +347,10 @@
   맵 항목을 빌리는 꼴(`&(if (m.contains(key)) &m[key] else &zs)[0].ns[0]`)도 오류(N-320) 대신 받는다.
 - 가지 식을 인자로 바로 넘기면(`g(if (b) &xs[i].ns[0] else &d)`, span도) 표시가 없어 callee가 사본으로 바꾸면 해제된
   메모리를 읽던 구멍을 막았다(N-234). `scope` 호출의 인자가 가지 식인 꼴(`v := &first(if (k == 0) &a else &b).ns[0]`)도
-  같다(N-336). 둘 다 그 갈래가 돌았을 때만 경로를 읽는다.
+  같다(N-336). 둘 다 그 갈래가 돌았을 때만 경로를 읽는다. 보통 인자처럼 자리를 담은 원소만 표시한다. 가지 인자 뒤의
+  인자가 코드를 돌리면(`gi(if (k == 1) &xs[0].ns[0] else &d, clob())`) '... but a later argument of this call could
+  change the place before the call gets the borrow. ...' 오류이고, 갈래의 계산 인덱스(`&yy[k + 0][0].ns[0]`)는 지역
+  변수처럼 오류다.
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안
   리스트로 빌리는 결과는 지역 변수처럼 '`t.g()` can borrow into a list inside an element ..., so the borrow cannot be

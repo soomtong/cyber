@@ -24,7 +24,7 @@ fn main():
     h(&first(if (k == 0) &a else &b).ns[0])
 
 --cytest: panic
---panic: Cannot change `ga[0]` while a call or a loop up the stack borrows `if (k == 0) &a else &b`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
+--panic: Cannot change `ga[0]` while a call or a loop up the stack borrows `first(if (k == 0) &a else &b).ns[0]`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
 --@MainPath():12:5 h:

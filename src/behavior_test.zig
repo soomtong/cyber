@@ -1242,6 +1242,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_branch_never_case_panic.cy");
     run.case("memory/borrow_branch_arg_panic.cy");
     run.case("memory/borrow_branch_scope_arg_panic.cy");
+    run.case("memory/borrow_branch_arg_elem.cy");
+    run.case("memory/borrow_branch_arg_later_error.cy");
     run.case("memory/borrow_trait_default_scope_branch_panic.cy");
     run.case("memory/borrow_trait_call_computed_index_panic.cy");
     run.case("memory/try_payload_arg_release.cy");

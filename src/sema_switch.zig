@@ -194,6 +194,7 @@ pub fn semaSwitchStmt(c: *cy.Chunk, block: *ast.SwitchBlock) !void {
     if (captures) try sema_alias.collectCaptureMarks(c, &alias_control, control_place, created, global_created, true);
     var control = try sema_expr.semaLocal(c, control_local.id, block.expr);
     control = try sema_expr.semaDeref(c, control, block.expr);
+    if (captures and sema_alias.vectorCasePlace(c, control_place)) try sema_alias.addControlMark(c, &alias_control, control.ir);
 
     var info = try SwitchInfo.init(c, block.expr, control, false, .{}, @ptrCast(block));
     defer info.deinit(c.alloc);
@@ -284,6 +285,7 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
     if (captures) try sema_alias.collectCaptureMarks(c, &alias_control, control_place, created, global_created, true);
     var control = try sema_expr.semaLocal(c, control_local.id, block.expr);
     control = try sema_expr.semaDeref(c, control, block.expr);
+    if (captures and sema_alias.vectorCasePlace(c, control_place)) try sema_alias.addControlMark(c, &alias_control, control.ir);
 
     var info = try SwitchInfo.init(c, block.expr, control, true, cstr, @ptrCast(block));
     defer info.deinit(c.alloc);

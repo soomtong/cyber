@@ -1884,13 +1884,10 @@ print(arr[..])      --> {1, 2, 3, 4, 5}
 print(arr[1..=2])   --> {2, 3}
 ```
 
-A borrow of a case payload in an element of a vector (`switch arr[0]: case .s |&x|`) has no run-time mark, unlike one
-in the buffer of a list. So when the elements hold a case (`[2]C` for a `C` with payloads), a span of the vector
-(`arr[..]`, `arr.span()`, `rev(arr)` for a `[&]C` parameter) and a method that reorders it in place (`arr.reverse()`,
-`sort`, `sort_by_key`) need exclusive access to it: while a borrow of `arr` is alive they are 'This needs exclusive
-access to `arr`, but another borrow of it is alive.'. A span kept in a local (`sp := arr[..]`) is an exclusive borrow
-of the vector, and another borrow of `arr` while `sp` is alive is 'Cannot borrow `arr` while an exclusive borrow of
-it is alive.'.
+A capture by borrow of a case payload in an element of a vector (`switch arr[0]: case .s |&x|` of `[2]C` for a `C`
+with payloads) marks the element until the last use of the capture, as a borrow into the buffer of a list does. A span
+of the vector that reorders or replaces that element meanwhile (`sp.reverse()`, `arr.reverse()`, `rev(arr)` for a
+`[&]C` parameter) panics: 'Cannot change `the order of the elements` while a local borrows `arr[0]`, ...'.
 
 The start, the end, or both can be omitted. A missing start is `0` and a missing end is the length. A range without a start or an end is valid only as a slice index. Anywhere else (`r := ..3`, `for ..3 |i|`, `case ..5`) it is a compile error.
 
@@ -6530,8 +6527,9 @@ borrow of its payload. Copy it instead.'. So is a place further inside the paylo
 in it), a span of a vector in it (`w.?[..]`) and a `scope &self` method of the payload (`w.?.slot()`, also
 `w?.slot()`, a generic method and a user `@index_addr`). `case .r |&x|` is 'Cannot capture the payload of `b` by borrow: ... Capture it by value: `|x|`.'. Copy
 the payload: `p := w.?` is the borrow itself. A `&self` method that returns no borrow (`w.?.get()`) and an element
-read (`w.?[0]`) are fine. A place of plain data in the payload (`case num int`) can still be borrowed shared, but not
-exclusively: `p := &&b.!n` then `b = B.r(&m)` would write over the borrow of the other case.
+read (`w.?[0]`) are fine, and so is a `&&self` method that is not `scope` (`b.!n.bump()`). A place of plain data in
+the payload (`case num int`) can still be borrowed shared, but not exclusively: `p := &&b.!n` then `b = B.r(&m)` would
+write over the borrow of the other case.
 
 A borrow of a place in a borrow container (`&&r`, `&r.p`) points into the container. So it cannot outlive the container either, even when the local that the container borrows from lives longer.
 

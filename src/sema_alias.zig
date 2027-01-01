@@ -2129,7 +2129,6 @@ fn collectArgBranchPlaces(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, out: *st
     }
 }
 
-/// What the hidden local `local` of the statement holds: its source (`tempSrc`) or the value it was declared with.
 /// Whether the value `e` is read out of a literal that the statement made (`W{s: cs.span()}.s`), also through hidden
 /// locals of the statement.
 fn literalTempRoot(c: *cy.Chunk, e: *ir.Expr) bool {
@@ -2147,11 +2146,7 @@ fn literalTempRoot(c: *cy.Chunk, e: *ir.Expr) bool {
     return false;
 }
 
-/// `tempSrc` for other modules.
-pub fn tempSrcPub(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
-    return tempSrc(c, local);
-}
-
+/// What the hidden local `local` of the statement holds: its source (`tempSrc`) or the value it was declared with.
 fn hiddenInit(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
     if (tempSrc(c, local)) |src| return src;
     const id = liveLocalOfIr(c, local.cast(.local).id) orelse return null;
@@ -3593,6 +3588,39 @@ pub const CaptureMark = union(enum) {
 };
 
 /// The control of a `switch` that a capture borrows from: the marks to make in the cases with such a capture.
+/// Whether the `switch` control `place` is in the memory of a vector, with no run-time marks: an element of a vector in
+/// place (`arr[0]`, `w.arr[0]`, `a[0]` of `a &[2]C`), also a field or a payload of one, that holds a case. A span of the
+/// vector can reorder or replace the elements (`sp.reverse()`, `arr.reverse()`), and it checks the marks of the elements.
+pub fn vectorCasePlace(c: *cy.Chunk, place: *ir.Expr) bool {
+    if (!place.type.holdsUnsafeCase(0)) return false;
+    var cur = place;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) return false;
+                const call = inner.cast(.call);
+                if (call.numArgs == 0 or !builtinIndex(c, call.func)) return false;
+                const rec_t = call.args[0].type.getRefLikeChild() orelse call.args[0].type;
+                if (rec_t.kind() == .vector or rec_t.kind() == .partial_vector) return true;
+                return false;
+            },
+            else => return false,
+        }
+    }
+    return false;
+}
+
+/// Marks the memory of the `switch` control, the target of its hidden local `anchor` (`control.*`), for a capture by
+/// borrow (`markCapture`), when it is an element of a vector (`vectorCasePlace`, N-233).
+pub fn addControlMark(c: *cy.Chunk, control: *SwitchControl, anchor: *ir.Expr) !void {
+    try control.marks.append(c.alloc, .{ .place = .{ .anchor = anchor, .ex = false, .node = control.node } });
+}
+
 pub const SwitchControl = struct {
     marks: std.ArrayListUnmanaged(CaptureMark) = .empty,
     /// The control as the program wrote it, before a hidden local holds it.

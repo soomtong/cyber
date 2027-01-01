@@ -1079,10 +1079,8 @@ pub fn bindBorrowLocal(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResul
         try addBorrowLoan(c, var_idx, other, p.ex);
     }
     try copyBorrowLoans(c, var_idx, owner, init.recParentLocal().?);
-    // A value that contains an exclusive borrow (`Holder{r: &&f}`, `?&&Foo`) keeps exclusive access like the borrow. So
-    // does a span of a fixed-size array whose elements hold a case (`arr[..]` of `[2]C`): it can reorder or replace them,
-    // and a borrow into a payload there is not marked, unlike one into the buffer of a list (N-233).
-    const ex = decl_t.info.ex_borrow or vectorCaseSpan(c, init.ir);
+    // A value that contains an exclusive borrow (`Holder{r: &&f}`, `?&&Foo`) keeps exclusive access like the borrow.
+    const ex = decl_t.info.ex_borrow;
     const local = &c.varStack.items[var_idx];
     local.parent_local = owner;
     local.ex_borrow = ex;
@@ -2335,9 +2333,15 @@ fn ungrouped(node: *ast.Node) *ast.Node {
 }
 
 pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
+    try checkPayloadSlotBorrow(c, child.ir, node, true);
+    return semaExBorrowNoPayload(c, child, ex_borrow_t, node);
+}
+
+/// `sema_ex_borrow2` for the implicit receiver of a method (`T -> &&T`), whose payload check waits for the callee: a
+/// method that is not `scope` keeps no borrow of the payload after the call (`sema_func.checkScopeReceiver`).
+pub fn semaExBorrowNoPayload(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
     try sema_access.checkPartialMoveWhole(c, child, "borrow", node);
     try sema_move.checkSharedCaptureBorrow(c, child, node);
-    try checkPayloadSlotBorrow(c, child.ir, node, true);
     const eff_child = try sema_move.semaEnsureAddressable(c, child, node);
 
     // Before the owner is looked up: an element of a span (`&&xs[0]` of `xs [&]T`) has none.
@@ -2706,23 +2710,6 @@ pub fn semaViewArg(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.Ex
         return semaBorrow(c, res, node);
     }
     return res;
-}
-
-/// Whether `expr` is a span `[&]T` of a fixed-size array whose elements hold a case (`Type.holdsUnsafeCase`).
-fn vectorCaseSpan(c: *cy.Chunk, expr: *ir.Expr) bool {
-    if (!expr.type.isInstanceOf(c.sema.span_tmpl)) return false;
-    const elem_t = expr.type.sym().instance.?.params[0].asPtr(*cy.Type);
-    if (!elem_t.holdsUnsafeCase(0)) return false;
-    var cur = expr;
-    while (cur.code == .local) {
-        const src = cy.sema_alias.tempSrcPub(c, cur) orelse break;
-        cur = src;
-    }
-    if (cur.code != .call) return false;
-    const call = cur.cast(.call);
-    if (!std.mem.eql(u8, call.func.name(), "@slice") or call.numArgs == 0) return false;
-    const rec_t = call.args[0].type.getRefLikeChild() orelse call.args[0].type;
-    return rec_t.kind() == .vector or rec_t.kind() == .partial_vector;
 }
 
 /// Whether a write of a value of type `t` is not checked against a borrow of its payload (`sema_assign.staticCaseCheck`

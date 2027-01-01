@@ -418,10 +418,10 @@
   다른 case의 빌림 위에 정수를 쓴다).
 - case를 담는 원소의 고정 크기 배열(`[2]C`)에서 원소의 case payload를 빌린 채(`switch arr[0]: case .s |&x|`)
   span이나 제자리 재배열로 원소를 바꾸면(`sp.reverse()`, `arr[..].reverse()`, `rev(arr)`, `arr.reverse()`)
-  segfault하던 구멍을 막았다(N-233). 그런 벡터의 span 만들기와 `reverse` · `sort` · `sort_by_key`는 이제 배타
-  접근이 필요하고('This needs exclusive access to `arr`, but another borrow of it is alive.'), 지역에 둔 span은 배타
-  빌림이라 살아 있는 동안 배열을 따로 빌리면 'Cannot borrow `arr` while an exclusive borrow of it is alive.'다. 리스트
-  버퍼 위 span은 원소 빌림이 런타임 표시로 잡혀 그대로다. 리터럴 임시값의 span 필드 안을 지역에 빌리는 꼴
+  segfault하던 구멍을 막았다(N-233). 이제 그 capture가 리스트 버퍼의 원소처럼 원소 메모리를 표시해, span으로
+  원소를 바꾸는 쪽이 panic한다('Cannot change `the order of the elements` while a local borrows `arr[0]`, ...').
+  공유 빌림 너머의 재배열(`fn flip(a &[2]C)`), 제너릭 `sort_by_key`, `scope` 함수가 돌려준 span도 같다. 리터럴
+  임시값의 span 필드 안을 지역에 빌리는 꼴
   (`t := &W{s: cs.span()}.s[0][0]`)도 해제된 메모리를 읽던 것을 컴파일 오류로 막았다('... borrows into the elements
   of a list that cannot be found again after the statement, ...').
 - 리터럴 인자 안의 가지 식이 리스트 원소를 빌리고 그 뒤 필드가 코드를 돌리면(`gvnn(VN{r: if (k == 1) &xs[0].ns[0]

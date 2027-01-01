@@ -16,4 +16,16 @@ switch arr[2]:
     case .s |&x|: t.eq(x.*, 'abc')
     else: t.fail()
 
+-- Through an exclusive borrow, a function can reorder the vector and take a span of it.
+fn flip(a &&[3]C2):
+    a.reverse()
+    s := a[..]
+    s.reverse()
+    a.reverse()
+
+flip(&&arr)
+switch arr[0]:
+    case .s |&x|: t.eq(x.*, 'abc')
+    else: t.fail()
+
 --cytest: pass

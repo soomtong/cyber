@@ -7366,13 +7366,15 @@ const InnerLevel = enum { none, slot, deep };
 /// the buffer of the first (`es[0].items[0].ns`, `a[0].b[0]` of `a[0].b[0].span()`). With `root_elem`, `place` is in
 /// what a `scope` call returned into an element of a list, so every list on the way is unmarked (N-330). A span that
 /// the call returns is not: its elements are those of a list that the call lends (`&self.all()[0]` of
-/// `self.es.span()`), and what the call itself returns is judged by its own summary.
+/// `self.es.span()`), and what the call itself returns is judged by its own summary, which counts the level of the
+/// elements of a span. A borrow of a list (`&self.es[0].items` as `&[]It`) is counted by its place, so it stays
+/// unmarked.
 fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool, root_elem: bool) !InnerLevel {
     var res: InnerLevel = .none;
     var first = true;
     if (elems) {
         if (!isManagedSlice(c, place.type) and !isMarkedSpan(c, place.type)) return .none;
-        const in_root = root_elem and !isCallResult(c, place);
+        const in_root = root_elem and !spanCallResult(c, place);
         if (elemType(place).isManaged() and (in_root or (try sliceOfPlace(c, place)) != null or try inVector(c, place))) res = .slot;
         first = false;
     }
@@ -7383,7 +7385,7 @@ fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool, root_elem: bool) !Inne
         n += 1;
         cur = slice;
         if (!elemType(slice).isManaged()) continue;
-        const unmarked = (root_elem and !isCallResult(c, slice)) or (try sliceOfPlace(c, slice)) != null or try inVector(c, slice);
+        const unmarked = (root_elem and !spanCallResult(c, slice)) or (try sliceOfPlace(c, slice)) != null or try inVector(c, slice);
         if (first) {
             first = false;
             if (unmarked) res = .slot;
@@ -7394,9 +7396,10 @@ fn innerChain(c: *cy.Chunk, place: *ir.Expr, elems: bool, root_elem: bool) !Inne
     return res;
 }
 
-/// Whether `expr` is the result of a `scope` call of the program itself, also kept in a hidden local of the statement
-/// (`self.all()` of `&self.all()[0]`). A builtin call on it (`self.e0().items.span()`) is not.
-fn isCallResult(c: *cy.Chunk, expr: *ir.Expr) bool {
+/// Whether `expr` is a span that a `scope` call of the program returned, also kept in a hidden local of the statement
+/// (`self.all()` of `&self.all()[0]`). A builtin call on such a result (`self.e0().items.span()`) is not.
+fn spanCallResult(c: *cy.Chunk, expr: *ir.Expr) bool {
+    if (!isMarkedSpan(c, expr.type)) return false;
     var cur = expr;
     var n: usize = 0;
     while (n < 16) : (n += 1) {

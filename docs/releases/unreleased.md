@@ -302,7 +302,12 @@
   수신자를 `scope` 매개변수로 두지 않아, `v := b.via()`가 `b`의 리스트를 표시하지 않았다(N-335). 이제 `b.fst()`와
   같이 표시하고, 본문의 `return`은 `self`가 빌리는 것을 가리켜야 한다. 다른 `scope` 매개변수를 둔 default method
   (`fn via(scope o &It) -> scope &It`)는 `return self.fst()`가 '... must point to what the `scope` parameter `o`
-  borrows.' 오류다(보안 리뷰).
+  borrows.' 오류다(보안 리뷰). default method가 가지 식이나 `?else`를 돌려주면(`return if (k == 0) self.fst() else
+  self.fst()`) 같은 본문의 타입 메서드와 달리 거부했고 문구에 숨은 이름 `$self`가 드러났다(N-342). 이제 허용하고 문구는
+  `self`로 적는다.
+- 맨 위 리스트의 span을 주는 `scope` 호출의 원소를 돌려주는 함수(`return &self.all()[0]`, `all`이 `self.es.span()`)를
+  지역 변수가 잡으면 '... can borrow into a list inside an element ...'로 거부했다(N-341, N-330 회귀). 그 원소는 호출이
+  표시하는 리스트 안에 있으므로 이제 허용한다.
 - `scope` 호출이 돌려준 빌림을 지역 변수에 담지 않고 바로 인자로 넘기면(`h(1, t.fm())`, `h(&t.fm().*)`, span
   `hs(t.fs())`) 그 빌림이 든 리스트를 호출 동안 표시하지 않아, callee가 사본으로 원소를 바꾸면 해제된 메모리를
   읽었다(N-241). 이제 지역 변수처럼 표시해 panic한다. 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담으면

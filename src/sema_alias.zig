@@ -3764,6 +3764,10 @@ pub const AliasPending = struct {
     /// The IR id of `target`. A hidden local of the statement (`_multi`) is gone when the statement ends, and the
     /// local that takes the borrow from it reads it by this id.
     target_ir: u8,
+    /// `init` is a `scope` argument that a call lent to the borrow argument behind which `target` is, a value of this
+    /// type. The callee can have stored behind it a borrow into what `init` borrows (`dst.p = &xs[0].ns[0]` of
+    /// `fn stp(dst &&Bp, scope xs &[]It)`), so the lists in it are marked as for a `scope` call (`collectArgSlices`).
+    lend_t: ?*cy.Type = null,
 };
 
 /// A borrow of a place behind a reference, or with `slice` of a place in the elements of a managed slice, that the
@@ -4468,8 +4472,8 @@ fn markUntagged(c: *cy.Chunk, res_t: *cy.Type, created_start: usize, vals_start:
 }
 
 /// Marks the borrows from `start` to `end` of `Chunk.alias_created` as those of a branch without a field: the borrows
-/// of the option side of `?else` or the result side of `!else` when that side also kept a borrow in a local
-/// (`siblingStart`), which stay whichever side ran.
+/// that computing the option side of `?else` or the result side of `!else` made, which can be kept elsewhere and so
+/// stay whichever side ran.
 pub fn markUntaggedBetween(c: *cy.Chunk, start: usize, end: usize) void {
     const depth = c.semaProcs.items.len;
     const items = c.alias_created.items;
@@ -5310,7 +5314,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
 pub fn keepLocalBorrow(c: *cy.Chunk, target: sema.LocalId, owner: sema.LocalId, init: *ir.Expr) !void {
     try c.alias_pending.append(c.alloc, .{
         .target = target, .owner = owner, .init = init, .proc = c.semaProcs.items.len,
-        .target_ir = c.varStack.items[target].inner.local.id,
+        .target_ir = c.varStack.items[target].inner.local.id, .lend_t = c.alias_lend_t,
     });
 }
 
@@ -7530,6 +7534,16 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         c.alias_branch_places = false;
         return err;
     };
+    if (p.lend_t) |lend_t| {
+        collectArgSlices(c, p.init, lend_t, &places) catch |err| {
+            c.alias_branch_places = false;
+            return err;
+        };
+        collectBranchArgSlices(c, copiedFrom(c, p.init), lend_t, p.init.node, &places) catch |err| {
+            c.alias_branch_places = false;
+            return err;
+        };
+    }
     c.alias_branch_places = false;
     // The places from the branches start here.
     var branch_start: usize = std.math.maxInt(usize);

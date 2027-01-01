@@ -950,6 +950,11 @@ const ArgBorrows = struct {
             const child = arg.type.getRefLikeChild() orelse continue;
             if (!child.info.borrow_only) continue;
             try sema_borrow.checkFieldBorrowOutlives(c, arg, scope_arg, self.nodes[scope_idx]);
+            // The callee can store a borrow into what the argument borrows (`dst.p = &xs[0].ns[0]`), so a local that
+            // keeps it keeps the lists in it marked (N-357 review).
+            const saved_lend = c.alias_lend_t;
+            c.alias_lend_t = child;
+            defer c.alias_lend_t = saved_lend;
             try sema_borrow.addFieldBorrowLoan(c, arg, scope_arg);
         }
     }

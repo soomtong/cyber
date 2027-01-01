@@ -245,6 +245,9 @@ pub const Chunk = struct {
     /// local borrows its owner (`sema_alias.endFreeHolds`).
     alias_holds: std.ArrayList(cy.sema_alias.AliasHold) = .empty,
     /// The borrows that the statement being analyzed keeps in a local, marked when it ends (`sema_alias.endStmtHolds`).
+    /// The type behind the borrow argument that a `scope` argument is lent to while `sema_func.ArgBorrows.lendScopeArg`
+    /// records it (`sema_alias.AliasPending.lend_t`).
+    alias_lend_t: ?*cy.Type = null,
     alias_pending: std.ArrayList(cy.sema_alias.AliasPending) = .empty,
     /// The locals that hold the borrows that `alias_holds` mark.
     alias_holders: std.ArrayList(cy.sema_alias.AliasHolder) = .empty,

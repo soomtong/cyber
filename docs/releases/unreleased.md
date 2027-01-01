@@ -377,6 +377,10 @@
   자리가 바로 든 리스트(`&&xs[i]`, `&&xs[i].n`)는 전처럼 표시하지 않는다.
 - struct를 빌리는 가지 식을 `scope` 인자로 받은 결과를 지역이나 루프가 소비하면(`v := &d0(if (k == 0) &c else
   &e).ns[0]`, `for dsp(if (k == 0) &c else &e) |v|`) struct 안 리스트가 표시되지 않던 구멍을 막았다(N-357).
+- 함수가 `scope` 인자 안의 빌림을 다른 빌림 인자 뒤에 저장하면(`fn sts(dst &&Bp, scope xs &[]It)`의 `dst.p =
+  &xs[0].ns[0]`) 호출자가 `xs`로 넘긴 리스트를 표시하지 않아, 사본으로 원소를 바꾸면 `dst`가 해제된 메모리를 읽던
+  구멍을 막았다. `dst` 뒤 지역이 쓰이는 동안 리스트를 표시한다. `?else`의 값 쪽에서 이렇게 저장한 빌림도
+  기본값 쪽이 돌았을 때 표시가 빠지지 않는다.
 - `scope` 결과를 바로 인자로 넘기는 꼴의 남은 구멍을 막았다(N-353): builtin이 겹친 자리(`t.fit().ns.span()[1..]`),
   옵션 · 컨테이너 결과(`ho(t.fit())`, `hv(t.vw())`), 빌림 수신자(`hn(t.n0())` of `t &P`). 빌려 준 리스트의 원소 안
   리스트로 빌리는 결과는 지역 변수처럼 '`t.g()` can borrow into a list inside an element ..., so the borrow cannot be

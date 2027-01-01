@@ -6475,7 +6475,7 @@ The same holds in these cases:
 * The value comes from an `if` or `switch` expression or a `?else` or `!else` default.
 * The value is assigned to a field or an element (`o.r = Ref{p: &y}`).
 
-A function cannot store a borrow of one of its own locals, or of another parameter, behind a parameter: `self.r = Ref{p: &y}` is the compile error 'The value behind `self` cannot outlive `y`.' Only a `scope` parameter can be stored there (`fn (&&Outer) set(scope p &int): self.v = View{a: p}`). The caller then checks every other borrow argument as if the `scope` argument were assigned to a field of it: `o.set(&z)` is the compile error '`o` cannot outlive `z`.' when `z` ends first.
+A function cannot store a borrow of one of its own locals, or of another parameter, behind a parameter: `self.r = Ref{p: &y}` is the compile error 'The value behind `self` cannot outlive `y`.' Only a `scope` parameter can be stored there (`fn (&&Outer) set(scope p &int): self.v = View{a: p}`). The caller then checks every other borrow argument as if the `scope` argument were assigned to a field of it: `o.set(&z)` is the compile error '`o` cannot outlive `z`.' when `z` ends first. The stored borrow can point into what the `scope` argument borrows (`dst.p = &xs[0].ns[0]` of `scope xs &[]It`), so while `o` is in use, a change of an element of a list in the argument through a copy of the list panics, as for the result of a `scope` call.
 
 A borrow that can come from one of several branches (`if (c) &y else &a[0]`) borrows from the owner of each branch, so `a` cannot be modified while the borrow is in use. This holds even when the borrow is stored in a field or an element, or passed as an argument: `f(if (c) &y else &a[0], &&a)` is a compile error.
 

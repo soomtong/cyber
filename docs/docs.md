@@ -6864,6 +6864,9 @@ These rules apply to borrows that a local or a statement keeps:
       a later argument that calls is an error: `gi(if (k == 1) &xs[0].ns[0] else &d, clob())` is '`if (k == 1)
       &xs[0].ns[0] else &d` borrows into the elements of a list from a branch expression, but a later argument of this
       call could change the place before the call gets the borrow. ...'.
+    - So does a later field of a literal that holds such a branch expression, also of an outer literal
+      (`gvnn(VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()})`): '... but a later field of the literal could change
+      the place before the call gets the borrow. ...'. A field before the branch expression runs first and is fine.
     - A borrow `&h.xs[0]` as an argument by itself is taken after the other arguments, so it does not have this problem.
     - Any later call that can run code of the program counts, even one that does not change the place
       (`cmp(first(&h), first(&h2))`): keep the first result in a local first.

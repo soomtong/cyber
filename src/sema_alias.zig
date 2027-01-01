@@ -1998,6 +1998,10 @@ fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node,
     if (later_call) {
         return c.reportErrorFmt("`{}` borrows into the elements of a list from a branch expression, but a later argument of this call could change the place before the call gets the borrow. Compute that argument in a statement before this one.", &.{v(c.nodeString(node))}, node);
     }
+    // So can a later field of a literal that holds the branch value (`VN{r: if ..., n: clob()}`, N-362).
+    if (literalLaterCode(c, arg, 0).later_code) {
+        return c.reportErrorFmt("`{}` borrows into the elements of a list from a branch expression, but a later field of the literal could change the place before the call gets the borrow. Compute that field in a statement before this one.", &.{v(c.nodeString(node))}, node);
+    }
     // The lists to mark are found first: a mark declares a hidden local, which can take the IR id of a local of a
     // branch that has ended, so the paths are checked before any mark.
     var jobs: std.ArrayListUnmanaged(BranchMarkJob) = .empty;
@@ -2053,6 +2057,53 @@ fn markBranchArg(c: *cy.Chunk, later_call: bool, arg: *ir.Expr, node: *ast.Node,
 
 /// The places of the branch values that the argument `arg` is or builds (`V{r: if (k == 1) &xs[0].ns[0] else &d}`,
 /// N-356).
+const LaterCode = struct {
+    /// The value holds a branch expression (`collectArgBranchPlaces`).
+    branch: bool = false,
+    /// A part of a literal after one that holds a branch expression runs code of the program (`runsCode`).
+    later_code: bool = false,
+};
+
+/// Whether in the value `arg` a field of a literal that comes after a branch expression runs code, which could change
+/// what the branch borrowed before the call gets it (`VN{r: if (k == 1) &xs[0].ns[0] else &d, n: clob()}`, N-362).
+fn literalLaterCode(c: *cy.Chunk, arg: *ir.Expr, depth: usize) LaterCode {
+    if (depth > 16) return .{ .branch = true, .later_code = true };
+    switch (arg.code) {
+        .lift => return literalLaterCode(c, arg.cast(.lift).child, depth + 1),
+        .init_case => return literalLaterCode(c, arg.cast(.init_case).child, depth + 1),
+        .trait => return literalLaterCode(c, arg.cast(.trait).ref, depth + 1),
+        .field => return literalLaterCode(c, arg.cast(.field).rec, depth + 1),
+        .deref => return literalLaterCode(c, arg.cast(.deref).expr, depth + 1),
+        .address_of => return literalLaterCode(c, arg.cast(.address_of).expr, depth + 1),
+        .unwrap_nz => return literalLaterCode(c, arg.cast(.unwrap_nz).option, depth + 1),
+        .unwrap_addr => return literalLaterCode(c, arg.cast(.unwrap_addr).choice, depth + 1),
+        .case => return literalLaterCode(c, arg.cast(.case).child, depth + 1),
+        .init => {
+            const init = arg.cast(.init);
+            var res: LaterCode = .{};
+            for (init.args[0..init.nargs]) |part| {
+                if (res.branch and runsCode(c, part)) return .{ .branch = true, .later_code = true };
+                const r = literalLaterCode(c, part, depth + 1);
+                if (r.later_code) return r;
+                if (r.branch) res.branch = true;
+            }
+            return res;
+        },
+        .local => {
+            if (branchLocalOf(c, arg) != null) return .{ .branch = true };
+            if (hiddenInit(c, arg)) |init| return literalLaterCode(c, init, depth + 1);
+            return .{};
+        },
+        .call => {
+            const call = arg.cast(.call);
+            if (definedByProgram(c, call.func)) return .{};
+            if (call.numArgs == 1 and call.args[0].type.info.borrow_only) return literalLaterCode(c, call.args[0], depth + 1);
+            return .{};
+        },
+        else => return .{},
+    }
+}
+
 fn collectArgBranchPlaces(c: *cy.Chunk, arg: *ir.Expr, node: *ast.Node, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
     if (depth > 16) return;
     switch (arg.code) {

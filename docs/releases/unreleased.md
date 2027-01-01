@@ -119,6 +119,9 @@
 
 ## 표준 모듈
 
+- 새 모듈 `semver`: SemVer 2.0.0 버전을 읽고(`semver.parse`) 연산자 · `order`로 비교한다(build 메타데이터는 빼고). npm
+  범위(`^` `~` `1.x` `1.2 - 2` `||`)를 `satisfies` · `parse_range` · `max_satisfying`으로 검사한다. 프리릴리스는
+  범위가 같은 세 숫자의 프리릴리스를 적을 때만 든다.
 - `json`: `ParseOptions` · `DecodeOptions`의 `comments`(`//` · `/* */`)와 `trailing_commas`로 JSONC 설정 파일을 읽는다.
   옵션 없이 만나면 메시지가 옵션 이름을 알려 준다. `json.parse_lines(src)` · `json.decode_lines(T, src)`는 JSON Lines
   (NDJSON)를 읽고, `diag.line`이 파일의 줄이다. 줄 단위 메시지는 'the end of the line'이다. `parse`도 맨 앞 UTF-8 BOM을 건너뛴다(전에는

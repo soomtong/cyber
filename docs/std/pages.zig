@@ -11,6 +11,7 @@ pub const pages = [_]Page{
     .{ .name = "cbor", .text = @embedFile("cbor.md") },
     .{ .name = "cli", .text = @embedFile("cli.md") },
     .{ .name = "coap", .text = @embedFile("coap.md") },
+    .{ .name = "semver", .text = @embedFile("semver.md") },
     .{ .name = "compress", .text = @embedFile("compress.md") },
     .{ .name = "csv", .text = @embedFile("csv.md") },
     .{ .name = "encoding", .text = @embedFile("encoding.md") },

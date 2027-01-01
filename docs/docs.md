@@ -12130,6 +12130,43 @@ scope |s|:
 ```
 `up_to` bounds the retries of one `run`, and a [scope deadline](#scope-deadlines) bounds a group of them. A `repeat` that runs until it is stopped goes in a scope with `cancel_after`.
 
+### Semantic versions.
+`semver` reads versions as SemVer 2.0.0 writes them and checks them against version ranges as npm writes them. A script that needs a tool of some version asks the tool for its version and checks it:
+```cy
+use os
+use semver
+
+out := os.cmd({'node', '--version'}).read()!.trim()   -- v20.11.1
+if !semver.satisfies(out, '>=18')!:
+    panic('This script needs Node.js 18 or later, found %{out}.')
+```
+`semver.parse(text)` returns a `semver.Version` with `major`, `minor`, `patch`, `pre` and `build`. A `v` in front (`v1.2.3`, as git tags write it) is skipped, and all three numbers are required: `semver.parse('1.2')` is `error.Syntax`. Versions compare with `<`, `==` and the other operators, by the precedence of SemVer: a pre-release is lower than its release (`1.0.0-rc.1 < 1.0.0`), pre-release identifiers compare one by one with numbers as numbers (`beta.2 < beta.11`), and build metadata does not count (`1.0.0+a == 1.0.0+b`). `semver.order(a, b)` returns -1, 0 or 1:
+```cy
+use semver
+
+var vs []semver.Version = {}
+for {'1.10.0', '1.2.0', '1.2.0-rc.1'} |s|:
+    vs += semver.parse(s)!
+vs.sort(|a, b| a < b)
+print(vs[2])                  --> 1.10.0
+print(vs[0].next_minor())     --> 1.2.0
+```
+A range is a set of comparators, and `||` joins sets:
+- `1.2.3`, `=1.2.3`, `>1.2.3`, `>=1.2.3`, `<1.2.3`, `<=1.2.3`, and several of them for all at once: `>=1.2 <2`.
+- `^1.2.3` allows changes that do not change the first number that is not 0: `<2.0.0`, and `<0.3.0` for `^0.2.3`.
+- `~1.2.3` allows patch releases: `<1.3.0`. `~1` is `<2.0.0`.
+- `1.x`, `1.2.*`, `1` and `1.2` allow any number in the missing places, and `*` or an empty range allows every version.
+- `1.2 - 2.3` is `>=1.2.0 <2.4.0`.
+
+A version with a pre-release is in a range only when a comparator of the same set names a pre-release of the same three numbers, so `^1.2` does not pull in `1.3.0-rc.1`, but `>=1.3.0-beta` allows `1.3.0-rc.1`. `semver.parse_range(text)` reads a range once to test many versions with `r.has(v)`, and `semver.max_satisfying(tags, range)` returns the highest version in the range, skipping texts that are not versions:
+```cy
+use semver
+
+tags := {'v1.2.0', 'v1.10.1', 'v2.0.0', 'latest'}
+print(semver.max_satisfying(tags[..], '^1.2')!.?)   --> 1.10.1
+```
+An invalid range is `error.Syntax`, and `semver.satisfies(v, range)` with a `Version` returns `false` for it instead.
+
 ## Importing.
 The `use` statement can import modules. Builtin and std modules such as `math` can be imported without any configuration:
 ```cy

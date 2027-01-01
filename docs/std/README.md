@@ -47,6 +47,7 @@ prints every signature.
 | [compress](compress.md) | gzip, zlib, deflate, and reading zstd and xz. |
 | [encoding](encoding.md) | Base64 and hex. |
 | [hash](hash.md) | Digests, HMAC and checksums. |
+| [semver](semver.md) | Semantic versions and npm version ranges. |
 
 ## Text
 

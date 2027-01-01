@@ -1807,7 +1807,14 @@ fn collectBranchArgSlices2(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: b
         const lit = literalOf(c, val) orelse return;
         const init = lit.cast(.init);
         for (init.args[0..init.nargs]) |part| {
-            if (part.type.info.borrow_only) try collectBranchArgSlices2(c, copiedFrom(c, part), res_t, keep, out, depth + 1);
+            if (!part.type.info.borrow_only) continue;
+            const pv = copiedFrom(c, part);
+            // A part that is a branch of lists (`PL{xs: if (k == 0) &c.its else &e.its}`), as at the top level.
+            if (pv.code == .local and branchLocalOf(c, pv) != null) {
+                try checkBranchArgLists(c, pv);
+                try collectBranchPlaces(c, pv, false, pv.node, out);
+            }
+            try collectBranchArgSlices2(c, pv, res_t, keep, out, depth + 1);
         }
         return;
     };
@@ -1830,7 +1837,17 @@ fn collectBranchArgSlices2(c: *cy.Chunk, val: *ir.Expr, res_t: *cy.Type, keep: b
         const lit = literalPayload(c, b.expr);
         const held = if (call_arg == null and lit == null and (kind == .option or kind == .result)) try heldPayload(c, b.expr, b.cond) else null;
         const val_expr = call_arg orelse lit orelse held orelse b.expr;
+        // The call can also return a borrow that its argument holds in an option or a case (`hod(&h)` of
+        // `return h.od` for `od ?&D`), which `collectHeldSlices` does not follow.
+        const saved_unfollowed = c.alias_unfollowed;
+        c.alias_unfollowed = null;
+        defer c.alias_unfollowed = saved_unfollowed;
         try collectArgSlices(c, val_expr, res_t, out);
+        if (call_arg != null and keep) {
+            if (c.alias_unfollowed) |node| {
+                return c.reportErrorFmt("`{}` lends a borrow in an option or a case, which the call in a branch of `{}` can return and the checks cannot follow, so what the call returns from it cannot be checked. Keep the value of the branch expression in a local first.", &.{v(placeText(c, node)), v(placeText(c, val.node))}, val.node);
+            }
+        }
         if (call_arg != null) {
             for (out.items[from..]) |pl| {
                 if (!isManagedSlice(c, pl.place.type) or !typeInner(c, elemType(pl.place), target_t, true, 0)) continue;
@@ -5848,8 +5865,9 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
             // The mark reads the place again after the statement, through the local that the path starts from. A
             // statement that sets that local (`cur = &cur.next.?.*`, `v, r = &r.next.?.*, s`) would mark another place.
             if (rootWritten(c, place.place, writes)) {
-                if (rootIsLocal(place.place, p.target_ir) and isCursorLocal(c, p.target_ir)) {
-                    return c.reportErrorFmt("`{}` is set to a borrow of a place behind a reference that it reaches itself, so the place cannot be checked after the statement. Keep the cursor as a reference (`^T`).", &.{v(rootName(c, place.place))}, place.node);
+                if (rootIsLocal(place.place, p.target_ir)) {
+                    const advice = if (isCursorLocal(c, p.target_ir)) "Keep the cursor as a reference (`^T`)." else "Take the borrow into another local first.";
+                    return c.reportErrorFmt("`{}` is set to a borrow of a place behind a reference that it reaches itself, so the place cannot be checked after the statement. {}", &.{v(rootName(c, place.place)), v(advice)}, place.node);
                 }
                 return c.reportErrorFmt("`{}` keeps a borrow of a place behind a reference that `{}` reaches, which the same statement changes, so the place cannot be checked after it. Change `{}` in another statement.", &.{v(keeperName(c, p, place.node)), v(rootName(c, place.place)), v(rootName(c, place.place))}, place.node);
             }
@@ -8191,8 +8209,9 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             // The local that the path starts from holds another value after the statement (`v, p = &first(p).ns[0], &c`),
             // so the mark would read another list (`rootWritten`).
             if (rootWritten(c, slice, writes)) {
-                if (rootIsLocal(slice, p.target_ir) and isCursorLocal(c, p.target_ir)) {
-                    return c.reportErrorFmt("`{}` is set to a borrow into the elements of a list that it reaches itself, so the list cannot be checked after the statement. Keep the cursor as a reference (`^T`) or an index.", &.{v(rootName(c, slice))}, place.node);
+                if (rootIsLocal(slice, p.target_ir)) {
+                    const advice = if (isCursorLocal(c, p.target_ir)) "Keep the cursor as a reference (`^T`) or an index." else "Take the borrow into another local first.";
+                    return c.reportErrorFmt("`{}` is set to a borrow into the elements of a list that it reaches itself, so the list cannot be checked after the statement. {}", &.{v(rootName(c, slice)), v(advice)}, place.node);
                 }
                 return c.reportErrorFmt("`{}` keeps a borrow into the elements of a list that `{}` reaches, which the same statement changes, so the list cannot be checked after it. Change `{}` in another statement.", &.{v(keeperName(c, p, place.node)), v(rootName(c, slice)), v(rootName(c, slice))}, place.node);
             }
@@ -9106,7 +9125,10 @@ fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *
     // depth is that of the declarations. Past it a slice is not marked (N-174 had 4, which missed 6 nested structs).
     if (depth > 16) return;
     if (isBorrowType(place.type)) {
-        if (in_case) return;
+        if (in_case) {
+            noteUnfollowed(c, place.type, target_t, node);
+            return;
+        }
         const child_t = place.type.getRefLikeChild() orelse return;
         return collectHeldSlices(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = place }), node, target_t, out, depth + 1, in_case);
     }
@@ -9116,12 +9138,18 @@ fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *
         // (`caseFactor`).
         .option => {
             const option = place.type.cast(.option);
-            if (option.zero_union or !option.child_t.isManaged()) return;
+            if (option.zero_union or !option.child_t.isManaged()) {
+                noteUnfollowed(c, option.child_t, target_t, node);
+                return;
+            }
             return collectHeldSlices(c, try payloadPlace(c, place, option.child_t, 1, node), node, target_t, out, depth + 1, true);
         },
         .choice, .result => {
             for (place.type.cases().?) |case| {
-                if (!case.payload_t.isManaged()) continue;
+                if (!case.payload_t.isManaged()) {
+                    noteUnfollowed(c, case.payload_t, target_t, node);
+                    continue;
+                }
                 try collectHeldSlices(c, try payloadPlace(c, place, case.payload_t, @intCast(case.val), node), node, target_t, out, depth + 1, true);
             }
             return;
@@ -9133,6 +9161,43 @@ fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *
         if (!f.type.isManaged() and !f.type.info.borrow_only) continue;
         const field = try c.ir.newExpr(.field, f.type, node, .{ .rec = place, .idx = @intCast(i) });
         try collectHeldSlices(c, field, node, target_t, out, depth + 1, in_case);
+    }
+}
+
+/// Notes for a local that keeps a borrow (`Chunk.alias_unfollowed`) a borrow of type `t` in an option or a case that
+/// `collectHeldSlices` does not follow: for another case its pointer would be any bytes.
+/// The call can return that borrow itself, and the kept borrow can be read out of it (`&dd(hodd(&h)).ns[0]`), so any
+/// list that it reaches counts, not only those that can hold `target_t`.
+fn noteUnfollowed(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, node: *ast.Node) void {
+    _ = target_t;
+    if (!c.alias_keep_places or c.alias_unfollowed != null) return;
+    if (borrowReachesList(c, t, 0)) c.alias_unfollowed = node;
+}
+
+/// Whether a borrow in a value of type `t` can lead to a list.
+fn borrowReachesList(c: *cy.Chunk, t: *cy.Type, depth: usize) bool {
+    if (depth > 8) return true;
+    if (t.isInstanceOf(c.sema.slice_tmpl) or isMarkedSpan(c, t)) return true;
+    if (!t.info.borrow_only and !t.isManaged()) return false;
+    switch (t.kind()) {
+        .borrow, .ex_borrow, .pointer => return borrowReachesList(c, t.getRefLikeChild() orelse return true, depth + 1),
+        .option => return borrowReachesList(c, t.cast(.option).child_t, depth + 1),
+        .int, .float, .bool, .enum_t, .raw, .void, .never, .func_ptr, .func, .func_sym => return false,
+        .struct_t => {
+            if (t.id() == bt.Str) return false;
+            const fields = t.fields() orelse return true;
+            for (fields) |f| {
+                if (borrowReachesList(c, f.type, depth + 1)) return true;
+            }
+            return false;
+        },
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (borrowReachesList(c, case.payload_t, depth + 1)) return true;
+            }
+            return false;
+        },
+        else => return true,
     }
 }
 
@@ -9319,13 +9384,37 @@ fn unsubstPlace(c: *cy.Chunk, place: *ir.Expr) !*ir.Expr {
         error.Unexpected => return place,
         else => return err,
     };
-    // A variable that a lambda captured (`p.fm()` in `fn(): r := p.fm()`, N-351).
-    if (substOrig(c, root).code == .captured) return orig;
+    // A variable that a lambda captured (`p.fm()` in `fn(): r := p.fm()`, N-351), also a part of it (`hd.r.fm()`).
+    if (capturedRoot(substOrig(c, root))) return orig;
     const orig_root = placeLocalRoot(orig) orelse return place;
     if (orig_root.code != .local) return place;
     const id = liveLocalOfIr(c, orig_root.cast(.local).id) orelse return place;
     if (c.varStack.items[id].inner.local.hidden) return place;
     return orig;
+}
+
+/// Whether the path `expr` starts from a variable that a lambda captured.
+fn capturedRoot(expr: *ir.Expr) bool {
+    var cur = expr;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        cur = switch (cur.code) {
+            .captured => return true,
+            .field => cur.cast(.field).rec,
+            .deref => cur.cast(.deref).expr,
+            .unwrap_nz => cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur.cast(.unwrap_addr).choice,
+            .address_of => cur.cast(.address_of).expr,
+            .retain => cur.cast(.retain).expr,
+            .call => blk: {
+                const call = cur.cast(.call);
+                if (call.numArgs != 2 or !std.mem.eql(u8, call.func.name(), "@index_addr")) return false;
+                break :blk call.args[0];
+            },
+            else => return false,
+        };
+    }
+    return false;
 }
 
 /// The expression that `holdPointer` moved into the hidden local `expr` for the statement, or `expr`.

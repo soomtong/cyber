@@ -30,7 +30,7 @@ fn main():
     print(v.r.*)
 
 --cytest: error
---CompileError: `v` keeps a borrow into the elements of a list that `v` reaches, which the same statement changes, so the list cannot be checked after it. Change `v` in another statement.
+--CompileError: `v` is set to a borrow into the elements of a list that it reaches itself, so the list cannot be checked after the statement. Take the borrow into another local first.
 --
 --@MainPath():27:30:
 --    v = V{p: &c, r: &first(v.p).ns[0]}

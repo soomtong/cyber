@@ -549,6 +549,21 @@ ms이고 나머지는 오차 안이다. 계산 벤치 여덟도 오차 안이다
 
 완료 기준: 5절 목표 3. 1단계 · 2단계에서 얻은 실행 시간이 줄지 않는다(`task bench:compare`).
 
+재 본 것 (2027-01-02, 고치지 않고 남김, 사용자 결정): 3단계 끝(`cf5ef861`) 뒤 `table_convert.cy --help`가 38.2 ms에서
+42.6 ms(+11.5%)로 늘었다. ReleaseSafe, 같은 장비, `hyperfine -N` 40회. 한 커밋이 아니라 01-01 ~ 01-02의 빌림 건전성
+수정(N-2xx · N-3xx 약 60개)을 따라 고르게 늘었다(N-220 직전 39.6, N-220 40.4, 01-02 00:04 41.6, 05:58 42.5). 같은 사이
+`print(1)`은 5.9 → 4.5 ms, `use os` + `print(1)`은 8.3 → 5.7 ms로 줄었다. 프로파일(300회, 실행당 ms)에서:
+
+- `performChunkSema` 5.3 → 9.4, `semaReachedFuncs` 1.3 → 2.3, `genAll` 23.5 → 24.4(함수 587 → 631). 파싱은 미룬 본문
+  파싱(+0.9)과 앞 파싱(−0.6)이 거의 맞선다.
+- `sema_alias.prepareBranchTag` 1.63(전체의 3.8%, N-220 `7396ce11a`): 문장마다 `ownText`의 원문에서 `countNames`로
+  `else` · `switch`를 `std.mem.indexOfPos`로 두 번 찾는다. 복합 문장의 원문은 몸 전체라 안쪽 문장을 깊이마다 다시 훑는다
+  (중첩 깊이에 제곱). 파서가 문장마다 분기 식 수를 세어 두거나, 함수 몸에 없으면 건너뛰면 약 1.5 ms를 되찾는다.
+- `sema_call.destructMayRunScript` 0.52(새것): 호출 식마다(`ir.destructRunsProgram`)와 취소 패드마다 타입을 재귀로 훑고
+  구조체마다 `@deinit`을 이름으로 찾는다. 타입마다 답을 캐시하면 약 0.4 ~ 0.5 ms.
+- `sema_alias.markCallArgs` 0.24 → 0.90(N-363 `literalSlices`). 나머지 약 2 ms(`semaDestructBlock3` 1.5 → 2.7,
+  `semaIfBlock2` 2.0 → 3.1, `matchFunc` +1.1)는 뜨거운 줄 없이 검사가 더해진 몫이다.
+
 ### 관문을 다시 잰다
 
 1 ~ 3단계 뒤에 JIT 계획 7절 "관문"의 표를 같은 도구로 다시 잰다. 바이트코드가 빨라지고 컴파일이 줄면 두 몫이 함께 움직이므로,

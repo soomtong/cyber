@@ -284,6 +284,6 @@
 - [x] 4.4 `crypto` 확장(2027-01-01, 새 모듈, `project_std_crypto.md`. 비밀번호로 키 만들기는 남김)
 - [x] 4.5 DNS 질의(2027-01-01, 새 모듈 `dns`, `project_std_dns.md`. Windows 서버 목록은 Windows PC에서 확인 남음)
 - [x] 4.6 WebSocket 클라이언트
-- [ ] 4.7 PTY(std 내장, `expect`는 나중에 패키지): POSIX 끝(`os.Cmd.start_pty`, 2027-01-02), Windows ConPTY 남음
+- [ ] 4.7 PTY(std 내장, `expect`는 나중에 패키지): POSIX 끝(`os.Cmd.start_pty`, 2027-01-02), Windows ConPTY 작성(Windows PC 확인 대기)
 - [ ] 4.8 `xml`(std 내장)
 - [ ] 4.9 S3(공식 패키지로 미룸, 패키지 시스템 논의 뒤)

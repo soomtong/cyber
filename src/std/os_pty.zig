@@ -12,8 +12,10 @@ const C = @import("../capi.zig");
 const os = @import("os.zig");
 
 const is_wasm = builtin.target.cpu.arch.isWasm();
-/// Only these systems have the POSIX terminal here. Windows gets ConPTY in a later step.
+/// Only these systems have the POSIX terminal here. Windows has ConPTY (`os_pty_windows.zig`).
 const posix_pty = builtin.os.tag == .linux or builtin.os.tag.isDarwin();
+const is_windows = builtin.os.tag == .windows;
+const win = if (is_windows) @import("os_pty_windows.zig") else struct {};
 const gpa = std.heap.c_allocator;
 const posix = std.posix;
 
@@ -185,7 +187,7 @@ pub fn ptyStart(t: *C.Thread) anyerror!C.Ret {
     const dir_s = C.thread_param(t, C.str);
     const envs_span = C.thread_param(t, StrSpan);
     const size_span = C.thread_param(t, IntSpan);
-    if (comptime !posix_pty) {
+    if (comptime !posix_pty and !is_windows) {
         ret(t, "", 0, .unsupported);
         return C.RetOk;
     }
@@ -198,7 +200,11 @@ pub fn ptyStart(t: *C.Thread) anyerror!C.Ret {
     const arena = arena_state.allocator();
 
     var fail: os.CmdFail = .none;
-    const id = start(t, arena, args, C.str_bytes(dir_s), envs, size, &fail) catch |err| b: {
+    const started = if (comptime is_windows)
+        win.start(t, arena, args, C.str_bytes(dir_s), envs, size, &fail)
+    else
+        start(t, arena, args, C.str_bytes(dir_s), envs, size, &fail);
+    const id = started catch |err| b: {
         if (err == error.OutOfMemory) return err;
         if (fail == .none) fail = os.cmdFail(err);
         break :b 0;
@@ -417,6 +423,10 @@ fn waitFd(fd: posix.fd_t, events: i16, ms: i64) bool {
 pub fn ptyRead(t: *C.Thread) anyerror!C.Ret {
     const id = C.thread_int(t);
     const ms = std.math.clamp(C.thread_int(t), 0, 100);
+    if (comptime is_windows) {
+        win.read(t, id, ms);
+        return C.RetOk;
+    }
     if (comptime !posix_pty) {
         ret(t, "", 0, .unsupported);
         return C.RetOk;
@@ -484,6 +494,10 @@ pub fn ptyWrite(t: *C.Thread) anyerror!C.Ret {
     const id = C.thread_int(t);
     const text = C.str_bytes(C.thread_param(t, C.str));
     const ms = std.math.clamp(C.thread_int(t), 0, 100);
+    if (comptime is_windows) {
+        win.write(t, id, text);
+        return C.RetOk;
+    }
     if (comptime !posix_pty) {
         ret(t, "", 0, .unsupported);
         return C.RetOk;
@@ -494,6 +508,12 @@ pub fn ptyWrite(t: *C.Thread) anyerror!C.Ret {
     };
     if (overTime(p)) {
         ret(t, "", 0, .timed_out);
+        return C.RetOk;
+    }
+    // Once a read found the end of the output, no process has the terminal to read the input. Linux would still
+    // take a write then, and macOS fails it.
+    if (p.eof) {
+        ret(t, "", 0, .broken_pipe);
         return C.RetOk;
     }
     if (text.len == 0) {
@@ -581,6 +601,10 @@ pub fn ptyOp(t: *C.Thread) anyerror!C.Ret {
     const op_n = C.thread_int(t);
     const a = C.thread_int(t);
     const b = C.thread_int(t);
+    if (comptime is_windows) {
+        win.op(t, id, op_n, a, b);
+        return C.RetOk;
+    }
     if (comptime !posix_pty) {
         ret(t, "", 0, .unsupported);
         return C.RetOk;
@@ -658,7 +682,12 @@ fn codeOf(status: u32) i64 {
 /// `fn _pty_free(id int)`: the `@deinit` of a `Pty`.
 pub fn ptyFree(t: *C.Thread) anyerror!C.Ret {
     _ = C.thread_ret(t, void);
-    const id = std.math.cast(usize, C.thread_int(t)) orelse return C.RetOk;
+    const id_n = C.thread_int(t);
+    if (comptime is_windows) {
+        win.free(id_n);
+        return C.RetOk;
+    }
+    const id = std.math.cast(usize, id_n) orelse return C.RetOk;
     const p = take(id) orelse return C.RetOk;
     if (p.vm) |vm| C.vm_remove_cleanup(vm, p.cleanup_id);
     p.destroy();

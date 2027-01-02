@@ -917,8 +917,12 @@ fn (&Cmd) start_pty() -> CmdError!Pty:
 --| The program is in a session and process group of its own, with the terminal as its controlling terminal.
 --| Returns `error.InvalidArgument` for a command with more than one stage (`pipe`), for a stream that a method sent to
 --| text or a file (`stdin`, `stdin_file`, `stdout_file`, `stderr_file`, `stderr_to_stdout`, ...), and for a size out of
---| range. Returns the errors of `run` when the program cannot be started, and `error.Unsupported` on Windows and in
---| wasm.
+--| range. Returns the errors of `run` when the program cannot be started, and `error.Unsupported` in wasm.
+--| On Windows the terminal is a pseudo console (ConPTY, Windows 10 1809 and later; `error.Unsupported` before). It
+--| sends escape sequences of its own, such as clearing the screen, and a size is at most 32767. The program must be
+--| an `.exe` or `.com`: a batch file is `error.InvalidArgument`, since `cmd.exe` would take the arguments apart with
+--| its own rules. Run `os.cmd({'cmd', '/c', ...})` for one. `kill` ends the program with code 1, and Ctrl-C reaches
+--| it as `CTRL_C_EVENT`.
 --| Sample usage:
 --| ```cy
 --| t := os.cmd({'python3', '-q'}).start_pty({cols: 100, rows: 30})!
@@ -1016,14 +1020,14 @@ fn (&Pty) read_all() -> CmdError!str:
 --| next reads, so a long input does not stall on output that nobody read yet. The echo of a long input can be cut
 --| short by the terminal. `'\x03'` is Ctrl-C, which the terminal turns into `SIGINT` for the
 --| program, and `'\x04'` at the start of a line is Ctrl-D, the end of the input.
---| Returns `error.BrokenPipe` when the terminal was hung up, `error.TimedOut` when the time limit of the command
+--| Returns `error.BrokenPipe` when the terminal was hung up or a read found the end of the output, `error.TimedOut` when the time limit of the command
 --| passed, and `error.TooBig` when the output kept meanwhile is over 10 MiB.
 #[runs_script]
 fn (&Pty) write(text str) -> CmdError!void:
     var rest str = text
     while rest.len() > 0:
         raw := self.write_part(rest)
-        if raw.fail == 0 and raw.code == 0 and @in_fiber():
+        if raw.fail == 0 and raw.code == 0 and @in_fiber() and self.fd >= 0:
             -- Room or output: the host function keeps output that fills the terminal for the reads.
             await_fd_up_to(self.fd, PtyPollIn || PtyPollOut, PtyLookMs * 1_000_000)
             continue
@@ -1106,7 +1110,11 @@ fn (&Pty) kill():
         raw := _pty_read(self.id, 0)
         if raw.fail != 0 or raw.code == 0 or raw.out.len() > 0 or ms == 0:
             return raw
-        await_fd_up_to(self.fd, PtyPollIn, ms * 1_000_000)
+        if self.fd >= 0:
+            await_fd_up_to(self.fd, PtyPollIn, ms * 1_000_000)
+        else:
+            -- Windows: no descriptor to wait on, so the fiber looks again after a while.
+            @fiber_sleep(if (ms < PtyFiberLookMs) ms * 1_000_000 else PtyFiberLookMs * 1_000_000)
         return _pty_read(self.id, 0)
     c.blocking_begin()
     raw := _pty_read(self.id, ms)
@@ -1115,6 +1123,8 @@ fn (&Pty) kill():
 
 -- The longest that one wait for the terminal lasts, in ms.
 -const PtyLookMs = 100
+-- How often a fiber looks at the terminal on Windows, in ms.
+-const PtyFiberLookMs = 10
 -- How often `wait_code` looks whether the program ended once the output ended, in ms.
 -const PtyEndLookMs = 10
 -const PtyReadAllMax = 10 * 1024 * 1024

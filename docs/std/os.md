@@ -76,7 +76,8 @@ while `run` passes on the stdin of the script. `os.exec` panics when the program
 
 A `Pty` echoes what `write` sends, so the input comes back in `read`, and its line breaks are `\r\n`. `read` gives
 chunks, not lines: wait for a prompt with `read(timeout)` in a loop. On Linux a program that leaves a process behind keeps
-the output open, but `wait` returns when the program itself ends. `start_pty` is `error.Unsupported` on Windows for now.
+the output open, but `wait` returns when the program itself ends. On Windows the pseudo console (ConPTY) adds escape sequences of its own, and a batch
+file is `error.InvalidArgument`.
 
 `os.args()[0]` is the script. `parse_args` names have no hyphen, and a value needs `=`: with `-min 3`, `min` is `''`
 and `3` is a plain argument. `--min=3` and an unknown option print a message and exit with status 2.

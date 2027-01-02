@@ -63,7 +63,17 @@
     argv · envp · 경로를 다 만들고(자식은 async-signal-safe 호출만), `/dev/ptmx`와 slave를 `O_CLOEXEC`로 부모에서
     연다. 자식은 신호 마스크를 비우고 `setsid` → `ioctl(TIOCSCTTY)` → `dup2` 0 · 1 · 2 → `chdir` → `execve`, 실패하면
     `O_CLOEXEC` 파이프로 errno를 알린다. 프로그램 찾기는 `os.cmd`의 `findProgram`(지금의 `PATH`)을 같이 쓴다.
-15. Windows는 ConPTY(`CreatePseudoConsole` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`)로 따로 만든다(다음 단계). 그
-    전까지는 `error.Unsupported`. wasm도 `error.Unsupported`.
+15. Windows는 ConPTY(`os_pty_windows.zig`, 2027-01-02). `CreatePseudoConsole` · `ResizePseudoConsole` ·
+    `ClosePseudoConsole`은 `GetProcAddress`로 찾아 1809 전 Windows는 `error.Unsupported`. 익명 파이프는 기다릴 수 없어
+    읽기 스레드가 출력을 버퍼(10 MiB에서 멈춤)에 쌓고, 이벤트로 읽기를 깨운다. 출력 파이프는 프로그램이 끝나도 콘솔
+    호스트가 쥐고 있어서, 프로그램이 끝나고 버퍼가 비면 `ClosePseudoConsole`로 닫아 끝을 만든다(옛 Windows는 출력이
+    읽힐 때까지 닫기가 기다리므로 읽기 스레드가 도는 동안 닫는다). 표준 핸들은 넘기지 않는다(`STARTF_USESTDHANDLES`에
+    빈 핸들: 리디렉션된 이 프로세스의 핸들을 자식이 잡지 않게). 명령줄은 Zig `spawn`과 같은 규칙으로 만들고, 배치
+    파일은 `cmd.exe`의 분해 규칙 때문에 거절한다(`error.InvalidArgument`). `kill`은 `TerminateProcess(1)`, 크기는
+    `COORD` 한도 32767. fiber에는 기다릴 fd가 없어 10 ms마다 본다. 쓰기는 한 번에 64 KiB, 파이프가 찰 때의 시간 제한은
+    없다(콘솔 호스트가 입력을 늘 읽는다; 출력 10 MiB가 안 읽히면 예외라 문서에 적음). Fable 리뷰 반영: 닫는 중에는
+    읽기 스레드가 상한에서 기다리지 않고 넘치는 것을 버린다(아니면 옛 Windows의 `ClosePseudoConsole`이나 join이 영구
+    대기). 0바이트 읽기는 끝이 아니고, 메모리 부족은 청크를 버리고 계속 읽는다. 끝난 뒤 쓰기는 `error.BrokenPipe`.
+    확장자 없는 경로는 `PATHEXT`로 찾고 상대 경로는 `dir` 기준(POSIX와 같게). Windows PC에서 확인 대기.
 16. 패키지로 미룬 것: `expect(pattern)` · `sendline` 같은 대화 자동화, VT 파서와 화면 버퍼, 녹화(asciicast), raw 모드
     토글(`termios`).

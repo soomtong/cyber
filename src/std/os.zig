@@ -303,7 +303,7 @@ pub fn findProgram(arena: std.mem.Allocator, io: std.Io, name: []const u8, path_
 }
 
 /// Checks the candidate `path` of `findProgram`.
-fn programAt(arena: std.mem.Allocator, io: std.Io, path: []const u8, pathext: []const u8) !ProgramSearch {
+pub fn programAt(arena: std.mem.Allocator, io: std.Io, path: []const u8, pathext: []const u8) !ProgramSearch {
     if (builtin.os.tag == .windows) {
         const ext = std.fs.path.extension(path);
         // A name that already has an extension that can be run is taken as it is, whatever `PATHEXT` holds.

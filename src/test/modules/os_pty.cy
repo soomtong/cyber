@@ -147,6 +147,49 @@ fn run_all() -> !void:
     t.eq(error.InvalidArgument, os.cmd({'echo'}).env('A=B', '1').start_pty().unwrap_error())
     t.eq(error.InvalidArgument, os.cmd({''}).start_pty().unwrap_error())
 
+-- Windows: a pseudo console (ConPTY). It writes escape sequences of its own, so the output is looked into.
+fn run_windows() -> !void:
+    p := os.cmd({'cmd', '/c', 'echo hello & echo T=%TERM%'}).start_pty({cols: 100, rows: 30})!
+    out := p.read_all()!
+    t.eq(true, out.contains('hello'))
+    t.eq(true, out.contains('T=xterm-256color'))
+    t.eq(0, p.wait_code()!)
+    t.eq(true, p.read()! == none)
+    t.eq(error.BrokenPipe, p.write('x\r').unwrap_error())
+
+    -- The exit code, and input.
+    q := os.cmd({'cmd', '/c', 'exit 3'}).start_pty()!
+    t.eq(3, q.wait_code()!)
+    r := os.cmd({'cmd', '/q', '/k'}).timeout(time.seconds(20)).start_pty()!
+    r.write('echo pty-%OS%\r')!
+    _ = until(&r, 'pty-Windows_NT')!
+    r.resize(120, 40)!
+    r.write('exit\r')!
+    t.eq(0, r.wait_code()!)
+
+    -- kill(): code 1. The time limit.
+    k := os.cmd({'ping', '-n', '100', '127.0.0.1'}).start_pty()!
+    k.kill()
+    t.eq(1, k.wait_code()!)
+    w := os.cmd({'ping', '-n', '100', '127.0.0.1'}).timeout(time.millis(300)).start_pty()!
+    t.eq(error.TimedOut, w.wait_code().unwrap_error())
+
+    -- A `Pty` that goes away ends its program.
+    var pid int = 0
+    if true:
+        d := os.cmd({'ping', '-n', '100', '127.0.0.1'}).start_pty()!
+        pid = d.pid()
+    res := os.cmd({'tasklist', '/fi', 'PID eq %{pid}', '/nh'}).run_status()!
+    t.eq(false, res.out.contains('PING'))
+
+    -- Errors before the start. A batch file is refused, since `cmd.exe` would take its arguments apart.
+    t.eq(error.NotFound, os.cmd({'cy-no-such-program'}).start_pty().unwrap_error())
+    os.write_file('cy-pty.bat', '@echo off\r\necho bat\r\n')!
+    t.eq(error.InvalidArgument, os.cmd({'.\\cy-pty.bat'}).start_pty().unwrap_error())
+    os.remove_file('cy-pty.bat')!
+    t.eq(error.InvalidArgument, os.cmd({'cmd'}).start_pty({cols: 40000, rows: 24}).unwrap_error())
+    t.eq(error.InvalidArgument, os.cmd({'cmd'}).stdin('x').start_pty().unwrap_error())
+
 -- In a fiber only the fiber waits for the terminal.
 fn late(log ^ArrayStore[str]) -> !void:
     p := os.cmd({'sh', '-c', 'sleep 0.3; echo late'}).start_pty()!
@@ -167,6 +210,6 @@ if meta.system() != .windows:
     t.eq('quick', log[0])
     t.eq('late', log[1])
 else:
-    t.eq(error.Unsupported, os.cmd({'cmd'}).start_pty().unwrap_error())
+    run_windows()!
 
 --cytest: pass

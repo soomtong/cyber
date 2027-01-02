@@ -813,14 +813,15 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
             const inner = b.scope_inner and r.first and r.target != null and exclusiveLeads(c, set.borrows.items, b.target_t);
             if (!inner and !exclusiveLeads(c, set.borrows.items, slice.type)) continue;
             // A mark that starts before the code of an earlier argument would forbid changes that are allowed there.
-            // A branch value is marked by its places (`markBranchArg`). Any other borrow that needs a mark and cannot
-            // have it is refused (N-372).
+            // A branch value is marked by its places (`markBranchArg`), except a list of plain data behind a borrow that
+            // a local holds (`ArgRange.plain`). Any other borrow that needs a mark and cannot have it is refused (N-372).
+            const marked_elsewhere = b.branch and !r.plain;
             if (!steadyPath(c, b.after_code, slice)) {
-                if (!b.branch) return reportUnmarkedPath(c, b);
+                if (!marked_elsewhere) return reportUnmarkedPath(c, b);
                 continue;
             }
             const kind = try readyRange(c, b, r);
-            if (kind == .none and !b.branch) return reportUnmarkedPath(c, b);
+            if (kind == .none and !marked_elsewhere) return reportUnmarkedPath(c, b);
             c.mark_unchecked = true;
             defer c.mark_unchecked = false;
             const id = switch (kind) {
@@ -973,6 +974,9 @@ const ArgRange = struct {
     first: bool,
     /// How the range is read (`readyRange`).
     kind: ?RangeKind = null,
+    /// A list of plain data behind a borrow that a local holds (`addPlainList`). `markBranchArg` does not mark it, so a
+    /// branch value marks it here or is refused.
+    plain: bool = false,
 };
 
 const RangeKind = enum { none, target, buffer };
@@ -1140,6 +1144,11 @@ fn collectBranch(c: *cy.Chunk, set: *ArgBorrows, local: *ir.Expr, node: *ast.Nod
             try addPlaceRanges(c, &b, p.place, false);
         } else try addPlaceRanges(c, &b, p.place, true);
     }
+    // A borrow of an element of a list of plain data behind a borrow that a local holds (`&q.*[0]` of `q := &o.*[1]`,
+    // N-372) is no place in the elements of a list (`noteBorrowExpr`): the list is found from the values of the branches.
+    if (branchLocal(c, local)) |branch| {
+        for (c.alias_branch_values.items[branch.values[0]..branch.values[1]]) |val| try addBranchPlainLists(c, &b, val, 0);
+    }
     if (is_borrow) try setPointer(c, &b, local);
     // A branch that gives what a `scope` call returns out of an inner list (`if (c) first(o) else first(o)`, N-372).
     if (is_borrow) b.scope_inner = try reachesInner(c, local);
@@ -1198,9 +1207,45 @@ fn addPlaceRanges(c: *cy.Chunk, b: *ArgBorrow, place: *ir.Expr, first_: bool) !v
 /// Adds the list of plain data `slice` that the borrow `b` points into. A shared borrow marks its buffer during the
 /// call. An exclusive one may write the elements, which a mark would forbid: the place of the list itself is compared
 /// with the other arguments instead (`comparePair`), which finds an argument that can replace it.
+/// The places in the lists of plain data that the branch value `val` borrows into behind a borrow that a local holds
+/// (`&q.*[0]`, `W{r: &q.*[0]}`), for `holdSliceBuffers`.
+fn collectBranchPlainPlaces(c: *cy.Chunk, val: *ir.Expr, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
+    if (depth > 8) return;
+    switch (val.code) {
+        .lift => return collectBranchPlainPlaces(c, val.cast(.lift).child, out, depth + 1),
+        .address_of => {
+            const place = val.cast(.address_of).expr;
+            if ((try plainElemSlice(c, place)) == null) return;
+            try out.append(c.alloc, .{ .place = place, .ex = val.type.info.ex_borrow, .node = val.node });
+        },
+        .init => {
+            const init = val.cast(.init);
+            for (init.args[0..init.nargs]) |arg| try collectBranchPlainPlaces(c, arg, out, depth + 1);
+        },
+        else => {},
+    }
+}
+
+/// `addPlainList` for the lists of plain data that the branch value `val` borrows into behind a borrow that a local holds
+/// (`&q.*[0]`, `W{r: &q.*[0]}`).
+fn addBranchPlainLists(c: *cy.Chunk, b: *ArgBorrow, val: *ir.Expr, depth: usize) !void {
+    if (depth > 8) return;
+    switch (val.code) {
+        .lift => return addBranchPlainLists(c, b, val.cast(.lift).child, depth + 1),
+        .address_of => {
+            if (try plainElemSlice(c, val.cast(.address_of).expr)) |slice| try addPlainList(c, b, slice);
+        },
+        .init => {
+            const init = val.cast(.init);
+            for (init.args[0..init.nargs]) |arg| try addBranchPlainLists(c, b, arg, depth + 1);
+        },
+        else => {},
+    }
+}
+
 fn addPlainList(c: *cy.Chunk, b: *ArgBorrow, slice: *ir.Expr) !void {
-    if (b.ex) return addRange(c, b, .{ .target = slice, .slice = null, .type = slice.type, .first = false });
-    try addRange(c, b, .{ .target = null, .slice = slice, .type = elemType(slice), .first = true });
+    if (b.ex) return addRange(c, b, .{ .target = slice, .slice = null, .type = slice.type, .first = false, .plain = true });
+    try addRange(c, b, .{ .target = null, .slice = slice, .type = elemType(slice), .first = true, .plain = true });
 }
 
 /// The list of plain data whose element `place` is in (`q.*` of `q.*[0]`, `h.fs` of `h.fs[0]`), when it is read through a
@@ -8497,7 +8542,15 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         // borrowed. The borrows of its condition (`if (cnt(&(if ...).ns[0]) > 0) ...`) are not kept (N-322).
         var range: [2]usize = .{ created, c.alias_created.items.len };
         if (placeLocalRoot(p.init)) |root| {
-            if (branchLocal(c, root)) |branch| range = .{ branch.created[0], branch.created[1] };
+            if (branchLocal(c, root)) |branch| {
+                range = .{ branch.created[0], branch.created[1] };
+                // A borrow of an element of a list of plain data behind a borrow that a local holds (`&q.*[0]` of
+                // `q := &o.*[1]`) is no place in the elements of a list (`noteBorrowExpr`). The list is marked through
+                // the borrow that the local holds (`holdPlainElems`, N-372).
+                if (root == p.init) {
+                    for (c.alias_branch_values.items[branch.values[0]..branch.values[1]]) |val| try collectBranchPlainPlaces(c, val, &places, 0);
+                }
+            }
         }
         for (c.alias_created.items[@min(range[0], c.alias_created.items.len)..@min(range[1], c.alias_created.items.len)]) |e| {
             if (e.proc != p.proc or !e.slice or e.arg_only or e.call_only) continue;

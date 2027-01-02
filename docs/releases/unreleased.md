@@ -354,6 +354,8 @@
   표시한다. 뒤 인자가 코드를 실행해 표시하면 순서가 바뀌는 호출(`usr5(first(o), p, g())`)은 '`first(o)` can point into a
   list that another argument of the call can free. ...' 오류다(깨지는 변경, 전에는 해제된 메모리를 읽었다).
   가지 식으로 고른 `scope` 결과(`usr(if (c) first(o) else second(o), p)`)도 호출 동안 표시한다.
+  지역 빌림 뒤 리스트의 원소를 가지 식으로 고른 값(`if (c) &q.*[0] else &q.*[1]`, `q := &o.*[1]`)도 인자로 넘기거나
+  지역에 담는 동안 그 리스트를 표시한다.
   빌려 준 값의 벡터 · 옵션 · case 안 빌림 뒤 리스트로 돌려줄 수 있는 호출(`hq(&b)`, `b := B{v: {&o.*[0], &o.*[1]}}`)은 표시할
   수 없어, 그 리스트를 풀 수 있는 `&&` 인자와 함께면 '`hq(&b)` can point into a list behind a borrow that a vector, an option
   or a case holds in what it is lent, ...' 오류다.

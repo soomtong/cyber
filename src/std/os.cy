@@ -481,7 +481,8 @@ fn exec(args AsSpan[str]) -> ExecResult:
     return {out: raw.out, err: raw.err, code: raw.code}
 
 --| The outcome of a program or a pipeline: what it wrote to stdout and stderr, and its exit code.
---| From `Cmd.run_status`, `code` is 0 when every stage succeeded.
+--| From `Cmd.run_status`, `code` is 0 when every stage succeeded. On Windows it is the whole exit code, unsigned
+--| (`exit 256` is 256).
 type ExecResult:
     out  str
     err  str
@@ -922,7 +923,7 @@ fn (&Cmd) start_pty() -> CmdError!Pty:
 --| sends escape sequences of its own, such as clearing the screen, and a size is at most 32767. The program must be
 --| an `.exe` or `.com`: a batch file is `error.InvalidArgument`, since `cmd.exe` would take the arguments apart with
 --| its own rules. Run `os.cmd({'cmd', '/c', ...})` for one. `kill` ends the program with code 1, and Ctrl-C reaches
---| it as `CTRL_C_EVENT`.
+--| it as `CTRL_C_EVENT`, also when this process was started with Ctrl-C ignored.
 --| Sample usage:
 --| ```cy
 --| t := os.cmd({'python3', '-q'}).start_pty({cols: 100, rows: 30})!

@@ -164,7 +164,13 @@ fn run_windows() -> !void:
     r.write('echo pty-%OS%\r')!
     _ = until(&r, 'pty-Windows_NT')!
     r.resize(120, 40)!
-    r.write('exit\r')!
+    -- Ctrl-C reaches the program, even when this process was started with Ctrl-C ignored (a CI runner, an editor).
+    r.write('ping -t 127.0.0.1\r')!
+    _ = until(&r, 'TTL=')!
+    r.write('\x03')!
+    r.write('echo after-%OS%\r')!
+    _ = until(&r, 'after-Windows_NT')!
+    r.write('exit 0\r')!
     t.eq(0, r.wait_code()!)
 
     -- kill(): code 1. The time limit.

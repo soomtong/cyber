@@ -306,6 +306,11 @@ fn in_thread(word str) -> str:
 
 -- os.which and the PATH lookup of os.cmd on Windows.
 fn run_windows() -> !void:
+    -- The whole exit code, not its low 8 bits: 256 is not a success.
+    t.eq(256, os.cmd({'cmd', '/c', 'exit 256'}).run_status()!.code)
+    t.eq(error.ExitStatus, os.cmd({'cmd', '/c', 'exit 256'}).run().unwrap_error())
+    t.eq(256, os.cmd({'cmd', '/c', 'exit 256'}).start()!.wait_code()!)
+
     -- os.which and os.cmd PATH lookup on Windows.
     cmd_exe := os.which('cmd').?
     t.assert(cmd_exe.lower().ends_with('\\cmd.exe'))

@@ -75,6 +75,13 @@
     `error.TooBig`(보안 리뷰 지적). Fable 리뷰 반영: 닫는 중에는
     읽기 스레드가 상한에서 기다리지 않고 넘치는 것을 버린다(아니면 옛 Windows의 `ClosePseudoConsole`이나 join이 영구
     대기). 0바이트 읽기는 끝이 아니고, 메모리 부족은 청크를 버리고 계속 읽는다. 끝난 뒤 쓰기는 `error.BrokenPipe`.
-    확장자 없는 경로는 `PATHEXT`로 찾고 상대 경로는 `dir` 기준(POSIX와 같게). Windows PC에서 확인 대기.
+    확장자 없는 경로는 `PATHEXT`로 찾고 상대 경로는 `dir` 기준(POSIX와 같게).
+    Windows PC에서 확인(2027-01-02): PowerShell · `cmd` · cyber REPL의 프롬프트와 입력, 한글 입출력, `resize`가
+    `$Host.UI.RawUI.WindowSize`에 닿음, `Pty`가 사라지거나 시간 제한 · `kill` 때 손자 프로세스(`cmd` 아래 `ping`)까지
+    끝남, fiber에서 그 fiber만 기다림. 고친 것: Ctrl-C를 무시하게 띄워진 프로세스(`ConsoleFlags` 비트 0, 새 프로세스
+    그룹이나 `SetConsoleCtrlHandler(NULL, TRUE)` 아래)의 자식은 그 플래그를 물려받아 `'\x03'`이 닿지 않았다. POSIX가
+    자식의 시그널을 기본값으로 되돌리듯, `CreateProcessW` 동안만 `SetConsoleCtrlHandler(NULL, FALSE)`로 끄고 다시 켠다(락
+    아래; 그 사이 이 프로세스가 띄우는 다른 프로그램도 플래그 없이 뜬다). 그 사이 이 프로세스에 온 Ctrl-C는 먼저 건
+    핸들러가 삼킨다(Fable 리뷰: 안 그러면 cyber가 꺼지거나 `os.trap`이 interrupt를 센다; 핸들러는 물려지지 않는다).
 16. 패키지로 미룬 것: `expect(pattern)` · `sendline` 같은 대화 자동화, VT 파서와 화면 버퍼, 녹화(asciicast), raw 모드
     토글(`termios`).

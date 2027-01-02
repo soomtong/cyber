@@ -732,6 +732,19 @@ fn cmdAwaitEnd(child: *const std.process.Child) void {
     }
 }
 
+/// The whole exit code of a Windows program that ended, as `GetExitCodeProcess` gives it: Zig's `wait` keeps only its
+/// low 8 bits, so that `exit 256` would be 0, a success, and `STATUS_CONTROL_C_EXIT` 58. It is unsigned, as
+/// `%ERRORLEVEL%` shows it with `cmd /c exit`, and as `Pty.wait_code` gives it. `null` elsewhere.
+fn windowsExitCode(child: *const std.process.Child) ?i64 {
+    if (builtin.os.tag != .windows) return null;
+    const id = child.id orelse return null;
+    var code: u32 = 0;
+    if (GetExitCodeProcess(id, &code) == .FALSE) return null;
+    return code;
+}
+
+extern "kernel32" fn GetExitCodeProcess(h: std.os.windows.HANDLE, code: *u32) callconv(.winapi) std.os.windows.BOOL;
+
 /// The files of the redirections of a command. A file is opened once for all the stages that name it the same way,
 /// so that two stages that write to the same file do not write over each other.
 const CmdFiles = struct {
@@ -1249,10 +1262,11 @@ const CmdProc = struct {
         // it was asked, so its code is 0.
         var code: i64 = 0;
         for (proc.children[0..n], 0..) |*child, i| {
+            const full = windowsExitCode(child);
             const term = try child.wait(io);
             const stage_code: i64 = switch (term) {
                 // Windows has no `SIGPIPE`, so its programs end with a code of their own in that case.
-                .exited => |status| if (cmd_relays and i + 1 < n and proc.relays_broken[i].load(.acquire)) 0 else status,
+                .exited => |status| if (cmd_relays and i + 1 < n and proc.relays_broken[i].load(.acquire)) 0 else full orelse status,
                 .signal => |sig| b: {
                     if (builtin.os.tag != .windows) {
                         if (i + 1 < n and sig == .PIPE) break :b 0;

@@ -66,6 +66,8 @@ extern "kernel32" fn GetProcAddress(module: *anyopaque, name: [*:0]const u8) cal
 extern "kernel32" fn InitializeProcThreadAttributeList(list: ?*anyopaque, count: u32, flags: u32, size: *usize) callconv(.winapi) BOOL;
 extern "kernel32" fn UpdateProcThreadAttribute(list: *anyopaque, flags: u32, attr: usize, value: ?*anyopaque, size: usize, prev: ?*anyopaque, ret_size: ?*usize) callconv(.winapi) BOOL;
 extern "kernel32" fn DeleteProcThreadAttributeList(list: *anyopaque) callconv(.winapi) void;
+extern "kernel32" fn SetConsoleCtrlHandler(handler: ?*const anyopaque, add: BOOL) callconv(.winapi) BOOL;
+extern "kernel32" fn SetLastError(code: u32) callconv(.winapi) void;
 extern "kernel32" fn CreateProcessW(
     app: ?[*:0]const u16,
     cmdline: ?[*:0]u16,
@@ -206,9 +208,47 @@ fn readerMain(p: *Pty) void {
     }
 }
 
+/// `CreateProcessW` for the program of a pseudo console. A program takes from this process whether Ctrl-C is ignored
+/// (bit 0 of `ConsoleFlags`), which is set in a process that was started in a new process group or below one that
+/// called `SetConsoleCtrlHandler(NULL, TRUE)`: a CI runner, a job in the background, some editors. The pseudo console
+/// is a new terminal, where Ctrl-C should reach the program as in a new window, so the flag is cleared for the start and
+/// set again after it, as the POSIX start puts the signals of the program back to their defaults. Another program that
+/// this process starts meanwhile does not ignore Ctrl-C either. This process still ignores a Ctrl-C that comes
+/// meanwhile: a handler that takes it is added first, and it also hides it from `os.trap`, whose handler runs after the
+/// last added one. Handlers are not inherited, so the program does get Ctrl-C. The last error is that of
+/// `CreateProcessW`.
+fn createProgram(exe: [*:0]const u16, cmdline: [*:0]u16, env: ?*anyopaque, cwd: ?[*:0]const u16, si: *STARTUPINFOEXW,
+    pi: *PROCESS_INFORMATION) bool
+{
+    const io = stdx.io();
+    ctrl_c_lock.lockUncancelable(io);
+    defer ctrl_c_lock.unlock(io);
+    // Cleared only when the handler could be added, so that a Ctrl-C meanwhile cannot end this process.
+    const ignores = windows.peb().ProcessParameters.ConsoleFlags & 1 != 0 and
+        SetConsoleCtrlHandler(@ptrCast(&takeCtrlC), .TRUE) != .FALSE;
+    if (ignores) _ = SetConsoleCtrlHandler(null, .FALSE);
+    const ok = CreateProcessW(exe, cmdline, null, null, .FALSE, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+        env, cwd, si, pi) != .FALSE;
+    const code = GetLastError();
+    if (ignores) {
+        _ = SetConsoleCtrlHandler(null, .TRUE);
+        _ = SetConsoleCtrlHandler(@ptrCast(&takeCtrlC), .FALSE);
+    }
+    SetLastError(code);
+    return ok;
+}
+
+/// Takes a Ctrl-C (`CTRL_C_EVENT`) while `createProgram` cleared the flag, as the flag would. The other events go on to
+/// the next handler.
+fn takeCtrlC(event: u32) callconv(.winapi) BOOL {
+    return if (event == 0) .TRUE else .FALSE;
+}
+
 var table: std.AutoHashMapUnmanaged(usize, *Pty) = .empty;
 var next_id: usize = 1;
 var table_lock: std.Io.Mutex = .init;
+/// Held while a start clears and sets again the Ctrl-C flag of this process (`createProgram`).
+var ctrl_c_lock: std.Io.Mutex = .init;
 
 fn get(id_n: i64) ?*Pty {
     const id = std.math.cast(usize, id_n) orelse return null;
@@ -452,8 +492,7 @@ pub fn start(t: *C.Thread, arena: std.mem.Allocator, args: []const C.str, dir: [
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     si.lpAttributeList = attrs;
     var pi: PROCESS_INFORMATION = undefined;
-    if (CreateProcessW(exe_w.ptr, cmdline.ptr, null, null, .FALSE, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
-        @ptrCast(@constCast(env_block.slice.ptr)), if (cwd_w) |w| w.ptr else null, &si, &pi) == .FALSE)
+    if (!createProgram(exe_w.ptr, cmdline.ptr, @ptrCast(@constCast(env_block.slice.ptr)), if (cwd_w) |w| w.ptr else null, &si, &pi))
     {
         return failWith(fail, failOfLastError());
     }

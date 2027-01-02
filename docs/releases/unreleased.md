@@ -324,6 +324,9 @@
 
 ## 수정
 
+- 빌림 지역에 자기 빌림에서 나온 값을 다시 대입하면(`r = idi(r)`, `s = s[0..1]`, `r = r`) 빌림 검사가 주인을 잃어 그 뒤의
+  `xs = {}`를 받아들였고, 해제된 메모리를 읽었다(N-370). 이제 지역은 전에 빌린 것을 계속 빌려 'This needs exclusive access
+  to `xs`, but another borrow of it is alive.' 오류가 난다.
 - Windows에서 `os.cmd`가 종료 코드의 아래 8비트만 돌려줘서 `exit 256`이 0, 곧 성공이었다(`run`이 오류를 내지 않음).
   이제 `GetExitCodeProcess`의 코드 전체를 부호 없이 돌려준다. Ctrl-C로 끝난 프로그램은 58이 아니라 3221225786
   (`STATUS_CONTROL_C_EXIT`)이고, `exit -1`은 255가 아니라 4294967295다. `os.Pty.wait_code`와 같다.

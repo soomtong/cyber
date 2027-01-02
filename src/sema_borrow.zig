@@ -21,6 +21,20 @@ pub fn borrowOwner(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
     return owner;
 }
 
+/// Whether the borrow `expr` is read out of the borrow that `local` holds (`idi(r)`, `r[0..1]` for `r`), before the
+/// local is given it (N-370).
+pub fn derivesFromLocal(c: *cy.Chunk, expr: sema.ExprResult, local: sema.LocalId) bool {
+    var cur = expr.recParentLocal() orelse return false;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        if (cur == local) return true;
+        if (cur >= c.varStack.items.len) return false;
+        cur = c.varStack.items[cur].parent_local;
+        if (cur == cy.NullId) return false;
+    }
+    return false;
+}
+
 pub fn borrowOwnerOf(c: *cy.Chunk, local: sema.LocalId) sema.LocalId {
     var owner = local;
     while (c.varStack.items[owner].parent_local != cy.NullId) {
@@ -1058,7 +1072,17 @@ pub fn bindBorrowLocal(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResul
     const decl_t = c.varStack.items[var_idx].decl_t;
     if (!decl_t.info.borrow_only) return;
     const owner = borrowOwner(c, init) orelse return;
-    if (owner == var_idx) return;
+    if (owner == var_idx) {
+        // A value out of the local's own borrow (`r = idi(r)`, `s = s[0..1]`) keeps what the local borrowed, which the
+        // assignment keeps (`derivesFromLocal`). Another branch still lends its owner (`r = if (c) r else &y`).
+        defer c.borrow_pending.items.len = c.borrow_pending_start;
+        for (c.borrow_pending.items[c.borrow_pending_start..]) |p| {
+            if (p.owner >= c.varStack.items.len) continue;
+            const other = borrowOwnerOf(c, p.owner);
+            if (other != var_idx) try addBorrowLoan(c, var_idx, other, p.ex);
+        }
+        return;
+    }
     const value_places = !valuePlaceFree(c, init);
     const places = value_places or pendingHasPlace(c);
     const copy_out = copyOutOfContainer(c, init);

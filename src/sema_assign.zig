@@ -1302,11 +1302,28 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 const local_id = leftRes.data.value_local;
                 var kept = try sema_borrow.heldOwners(c, local_id);
                 defer kept.deinit(c.alloc);
-                if (local_id >= c.block().varStart) kept.clearRetainingCapacity();
+                // A value out of the local's own borrow (`r = idi(r)`, `s = s[0..1]`) borrows what it did, so the
+                // local keeps its owner and its loans (N-370).
+                const self_src = sema_borrow.derivesFromLocal(c, borrow_init, local_id);
+                const saved = local.*;
+                if (local_id >= c.block().varStart and !self_src) kept.clearRetainingCapacity();
                 const was_deep = local.borrow_deep;
                 sema_borrow.unbindBorrowLocal(c, local);
                 try sema_borrow.checkBindBorrow(c, local_id, borrow_init, right);
                 try sema_borrow.bindBorrowLocal(c, local_id, borrow_init);
+                if (self_src and saved.parent_local != cy.NullId) {
+                    const l = &c.varStack.items[local_id];
+                    l.parent_local = saved.parent_local;
+                    l.ex_borrow = saved.ex_borrow;
+                    l.borrow_via = saved.borrow_via;
+                    l.borrow_alias = saved.borrow_alias;
+                    l.borrow_field = saved.borrow_field;
+                    l.borrow_inline = saved.borrow_inline;
+                    l.borrow_places = saved.borrow_places;
+                    l.borrow_deep = saved.borrow_deep;
+                    const owner = &c.varStack.items[saved.parent_local];
+                    if (saved.ex_borrow) owner.active_ex_borrows += 1 else owner.active_borrows += 1;
+                }
                 try sema_borrow.addLoans(c, local_id, kept.items);
                 try sema_borrow.checkLoopOwners(c, local_id, local_id, kept.items, right);
                 // Like the owners, a borrow behind another reference (`Local.borrow_deep`) is still held where the

@@ -6103,6 +6103,16 @@ A statement names the variable when the name is in its code, also in a nested bl
 
 A local that another live local points into keeps its borrows for as long as that other local lives, even after its own last statement. This is the case for a borrow of the local (`hr := &h`) and for a value that holds a borrow of a place in it (`g := H{b: &w.x}` keeps `w`). Other locals of the block still end after their last statement. After `&&h` is passed to a function, `h` can hold a borrow of a place in any local, so every local of the block stays while `h` lives.
 
+A local given a value out of its own borrow keeps borrowing what it did (`r = idi(r)` for `fn idi(scope e &int) -> scope &int`, `s = s[0..1]`, `r = r`), so the owner still cannot change while the local lives:
+```cy
+xs := []int{1, 2}
+var s [&]int = xs.span()
+s = s[0..1]
+xs = {}
+--> error: This needs exclusive access to `xs`, but another borrow of it is alive.
+print(s[0])
+```
+
 A local declared before a loop can get a borrow of another owner in the loop only when the loop names the local nowhere else. The borrow checker goes through a loop body only once, with the borrows that the locals hold when the loop begins. The next iteration would begin with the new borrow, and a statement before the assignment could copy it (`q = t`) or read it after the owner changed:
 ```cy
 s1 := []str{'a'}

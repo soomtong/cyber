@@ -9,7 +9,7 @@ _ = m[0, 2..5]
 --core:270:5 panic_oob:
 --    panic('The index %{x} is out of bounds.')
 --    ^
---core:7497:9 Range.within:
+--core:7510:9 Range.within:
 --        panic_oob(end)
 --        ^
 --numeric:553:10 NdArray.@index:

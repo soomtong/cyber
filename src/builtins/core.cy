@@ -1814,6 +1814,8 @@ fn (&Slice[]) @deinit():
         if buf == none: return
         if !@isUniqueRef(buf): return
         check_drop(T, slice_buffer_elems(T, buf), slice_buffer_count(buf).*)
+    #else:
+        check_free(@unsafeCast(Ptr[RawBuffer[byte]], self.buf))
 
 fn (scope &Slice[]) @index_addr(idx int) -> scope &T:
     if (as[r64] idx) >= (as[r64] self._len):
@@ -2076,6 +2078,15 @@ fn (&Slice[]) drop_tail():
         if n > 0:
             @borrow_check(@unsafeCast(int, ptr), n * type.size(T), 'the elements of a list')
 
+-- `check_drop` for the buffer of plain data `buf` that is released. A local borrow of an element of a list inside an
+-- element of another list marks it (`o.*[1][0]` of `o &[][]int`), and a slice reached through a borrow can release
+-- it (`p.* = {}` of `p &&[]int`, N-239). The check runs only when some mark is alive, and it looks at the buffer only
+-- when no other value holds it (`core.zig` `borrowCheck2`). Its count of elements is not kept for plain data, so all
+-- of its room is checked.
+-fn check_free(buf Ptr[RawBuffer[byte]]):
+    if buf != none:
+        @borrow_check(@unsafeCast(int, buf), 0, '\x02the elements of a list')
+
 -- `check_drop` for elements that stay in the buffer, where other values move in or are written later (`remove`,
 -- `size_down`). An element that owns no memory is not freed, but a borrow into its payload would see another case
 -- (`core.zig` `borrowCheck2`).
@@ -2107,6 +2118,8 @@ fn (&&Slice[]) reserve_own(new_cap int):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
     check_drop(T, self.ptr, self._len)
+    #if !type.borrow_marked(T):
+        check_free(@unsafeCast(Ptr[RawBuffer[byte]], self.buf))
     new_cap = compute_new_cap(self.header, new_cap)
     buf := new_slice_buffer(T, new_cap)
     raw := @unsafeCast(Ptr[RawBuffer[byte]], buf)

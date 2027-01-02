@@ -7868,6 +7868,11 @@ pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, by_value: bool, node: *ast.N
     // any other iterable too, which an element of an outer list owns (`for xs[0].ns |&v|`, N-334): the outer lists are
     // marked.
     if (!isManagedSlice(c, place.type) and !isMarkedSpan(c, place.type)) {
+        // A slice of plain data inside an element of a list (`for o.*[1] |&x|`): a borrow of the slice can release its
+        // buffer (`p.* = {}` of `p &&[]int`), which only `check_free` in `core.cy` checks (N-239).
+        if (place.type.isInstanceOf(c.sema.slice_tmpl) and (try sliceOfPlace(c, place)) != null and slicePath(c, place, null)) {
+            _ = try markSliceBuffer(c, place, false, false, false, node, null);
+        }
         try markOuterSlices(c, place, node);
         return null;
     }
@@ -8320,6 +8325,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             try holdVectorElem(c, p, place, cur, writes, hold_slot, unslotted, &group, &would_mark);
             continue;
         }
+        if (!place.elems) try holdPlainElems(c, p, place, cur, writes, hold_slot, unslotted, &group, &would_mark);
         var elems = place.elems;
         // A local span of the elements themselves (`s := xs.span()`) reads them in place, and a borrow into one of them
         // is marked where it is taken (`isMarkedSpan`). Marking the elements for the span would make a write through
@@ -8432,6 +8438,64 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         // assign in a block (`laterBlockNames`).
         return c.reportErrorFmt("`{}` would keep a borrow into the elements of a list after this block ends, but the list is checked only while the block runs. Declare a new local in this block for the borrow.", &.{v(c.varStack.items[p.target].name())}, p.init.node);
     }
+}
+
+/// The slice of plain data whose buffer holds `place` (`o.*[1]` of `o.*[1][0]`), when that slice is itself in the
+/// elements of a managed slice. A write of the slice through a borrow (`p.* = {}` of `p &&[]int`) releases the buffer,
+/// and the marks of the outer list do not cover it (N-239).
+fn plainSliceOfPlace(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
+    var cur = place;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) {
+                    cur = inner;
+                    continue;
+                }
+                const slice = (try sliceOfElem(c, inner.cast(.call))) orelse return null;
+                if (!slice.type.isInstanceOf(c.sema.slice_tmpl) or isManagedSlice(c, slice.type)) return null;
+                if ((try sliceOfPlace(c, slice)) == null) return null;
+                return slice;
+            },
+            else => return null,
+        }
+    }
+    return null;
+}
+
+/// `holdSliceBuffers` for a place in the buffer of a slice of plain data inside an element of a list
+/// (`plainSliceOfPlace`): marks the elements of that slice as long as the local keeps the borrow. Only the release of
+/// the buffer checks the mark (`check_free` in `core.cy`), since a write of plain data is not checked (N-239).
+fn holdPlainElems(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, cur: *ir.Expr, writes: usize,
+    hold_slot: ?sema.LocalId, unslotted: bool, group: *std.ArrayListUnmanaged(SlotRange), would_mark: *bool) !void {
+    const slice = (try plainSliceOfPlace(c, cur)) orelse return;
+    // The outer list is checked below, with its errors for a path that cannot be read again.
+    if (!slicePath(c, slice, writes) or !liveSlicePath(c, slice) or rootWritten(c, slice, writes)) return;
+    const guarded = c.alias_mark_sink == null and condUsable(c, place.cond);
+    if (unslotted) {
+        would_mark.* = true;
+        return;
+    }
+    if (c.alias_mark_sink != null) {
+        _ = try markSliceBuffer(c, slice, place.ex, true, true, place.node, null);
+        return;
+    }
+    var range = try sliceBufferArgs(c, slice, true, place.node);
+    if (guarded) range = try guardRange(c, range, place.cond, hold_slot != null, place.node);
+    if (hold_slot != null) {
+        try group.append(c.alloc, .{ .range = range, .ex = place.ex, .node = place.node });
+        return;
+    }
+    const first: sema.LocalId = @intCast(c.varStack.items.len);
+    _ = try markRange(c, range, place.ex, true, place.node, null);
+    try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
+    try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
 }
 
 /// `holdSliceBuffers` for a place in a case element of a vector (`BorrowedPlace.vec`): marks that element, or the vector

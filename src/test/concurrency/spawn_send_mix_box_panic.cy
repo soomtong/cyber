@@ -20,10 +20,10 @@ print(spawn f(B{n: ^Node{v: 3}}).await())
 --panic: A `@send` put a value of this thread into the value that it returns. Send each part with `dst.send`.
 --
 --[trace]
---core:8505:9 @send_args[<FuncSig>]:
+--core:8518:9 @send_args[<FuncSig>]:
 --        @send_verify_end()
 --        ^
---core:8522:20 @spawn[<FuncSig>]:
+--core:8535:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
 --@MainPath():17:7 main:

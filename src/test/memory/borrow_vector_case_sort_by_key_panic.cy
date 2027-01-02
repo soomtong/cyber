@@ -18,13 +18,13 @@ fn main():
 --panic: Cannot change `the order of the elements` while a local borrows `arr[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
---core:8964:13 Span.reorder_buf:
+--core:8977:13 Span.reorder_buf:
 --            @borrow_check_reorder(@unsafeCast(int, self.base), self.length * type.size(T), 'the order of the elements', type.id(T))
 --            ^
---core:2814:12 Span.sort_by_key:
+--core:2827:12 Span.sort_by_key:
 --    buf := self.reorder_buf()
 --           ^
---core:7363:5 Vector.sort_by_key:
+--core:7376:5 Vector.sort_by_key:
 --    self[0..].sort_by_key(key)
 --    ^
 --@MainPath():12:13 main:

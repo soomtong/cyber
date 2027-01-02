@@ -16,13 +16,13 @@ print(r.s)
 --panic: A `@send` of a result kept or changed a value of the spawned thread. Send each part with `dst.send`, and change only the copy.
 --
 --[trace]
---core:7680:13 Future.@take_result:
+--core:7693:13 Future.@take_result:
 --            @send_verify_result_end(self.inner.shared_state)
 --            ^
---core:7661:5 Future.@receive:
+--core:7674:5 Future.@receive:
 --    self.@take_result()
 --    ^
---core:7589:9 Future.await:
+--core:7602:9 Future.await:
 --        self.@receive()
 --        ^
 --@MainPath():12:6 main:

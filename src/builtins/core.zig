@@ -1767,7 +1767,21 @@ pub fn borrowCheck(t: *cy.Thread, addr: usize, size: usize, what: []const u8) C.
 /// `within_ok`: a mark that holds all of the place passes (`borrow_check_reorder`).
 /// A `what` that starts with a byte 1 is the change of a value that owns no memory, whose borrow would point to the
 /// payload of another case (`sema_alias.writeText`).
-fn borrowCheck2(t: *cy.Thread, addr: usize, size: usize, what_: []const u8, within_ok: bool) C.Ret {
+/// A `what` that starts with a byte 2 is the release of a slice buffer of plain data (`check_free` in `core.cy`, N-239):
+/// `addr` is the buffer object, and only a buffer that no other value holds frees its elements. They start after its
+/// length and its count of elements, and take the rest of its bytes.
+fn borrowCheck2(t: *cy.Thread, addr_: usize, size_: usize, what_: []const u8, within_ok: bool) C.Ret {
+    var addr = addr_;
+    var size = size_;
+    if (what_.len > 0 and what_[0] == 2) {
+        const obj: *cy.HeapObject = @ptrFromInt(addr_);
+        if (obj.rc() != 1) return C.RetOk;
+        const nbytes: usize = @intCast(obj.raw_buffer.len);
+        if (nbytes <= 8) return C.RetOk;
+        addr = addr_ + 16;
+        size = nbytes - 8;
+        return borrowCheck2(t, addr, size, what_[1..], within_ok);
+    }
     const case_change = what_.len > 0 and what_[0] == 1;
     const what = if (case_change) what_[1..] else what_;
     const why = if (case_change) "to the payload of another case" else "to freed memory";

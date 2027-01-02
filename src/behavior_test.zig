@@ -1193,6 +1193,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/map_str_key_scope_panic.cy");
     run.case("memory/map_str_field_key_panic.cy");
     run.case("memory/map_str_key_branch.cy");
+    run.case("memory/plain_elem_buffer_marks.cy");
+    run.case("memory/plain_elem_loop_free_panic.cy");
+    run.case("memory/plain_elem_grow_through_borrow_panic.cy");
+    run.case("memory/plain_elem_free_through_borrow_panic.cy");
     run.case("memory/borrow_scope_global_ref_elem_error.cy");
     run.case("memory/borrow_scope_global_ref_chain_error.cy");
     run.case("memory/borrow_scope_global_ref_field.cy");

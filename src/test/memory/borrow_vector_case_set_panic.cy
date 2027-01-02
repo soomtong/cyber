@@ -19,16 +19,16 @@ fn main():
 --panic: Cannot change `a PtrSpan element` while a local borrows `arr[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
---core:8976:9 PtrSpan.elem_to_set:
+--core:8989:9 PtrSpan.elem_to_set:
 --        @borrow_check(@unsafeCast(int, self.ptr + idx), type.size(T), 'a PtrSpan element')
 --        ^
---core:8985:5 PtrSpan.set_elem:
+--core:8998:5 PtrSpan.set_elem:
 --    self.elem_to_set(idx).* = move val
 --    ^
---core:7927:13 PtrSpan.set:
+--core:7940:13 PtrSpan.set:
 --            self.set_elem(i, val)
 --            ^
---core:2787:5 Span.set:
+--core:2800:5 Span.set:
 --    @unsafeCast(&PtrSpan[T], self).set(val)
 --    ^
 --@MainPath():8:5 seta:

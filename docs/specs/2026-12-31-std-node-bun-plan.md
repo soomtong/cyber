@@ -279,7 +279,7 @@
 - [x] 3.9 `uuid5` · `uuid7`(2027-01-01, `project_std_random.md` 끝 절)
 - [x] 3.10 쿠키 · CSRF(2027-01-01, `project_http_cookie_csrf.md`)
 - [x] 4.1 테스트 러너 + `diff` + `bench`(2027-01-01, `project_std_diff.md` · `project_test_runner.md`)
-- [ ] 4.2 `archive`(std 내장)
+- [x] 4.2 `archive`(2027-01-02, 새 모듈, `project_std_archive.md`. tar · tar.gz · zip 쓰기, tar.zst · tar.xz 읽기)
 - [x] 4.3 `cron`(2027-01-01, 파싱 · `next` · `wait`, `project_std_cron.md`. OS 등록은 셋째 단계로 남김)
 - [x] 4.4 `crypto` 확장(2027-01-01, 새 모듈, `project_std_crypto.md`. 비밀번호로 키 만들기는 남김)
 - [x] 4.5 DNS 질의(2027-01-01, 새 모듈 `dns`, `project_std_dns.md`. Windows 서버 목록은 Windows PC에서 확인 남음)

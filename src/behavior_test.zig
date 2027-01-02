@@ -1937,6 +1937,7 @@ fn test_modules(run: *Runner) void {
         if (test_config.ffi and builtin.target.abi != .msvc) {
             run.case("modules/os.cy");
             run.case("modules/os_files.cy");
+            run.case("modules/archive.cy");
             run.case("modules/os_long_path.cy");
             run.case("modules/os_signal.cy");
             run.case("modules/os_watch.cy");

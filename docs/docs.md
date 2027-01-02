@@ -9132,6 +9132,7 @@ fn (&Box[]) dup() -> T:
   * [TLS sessions.](#tls-sessions)
   * [Number arrays.](#number-arrays)
   * [Compression.](#compression)
+  * [Archives.](#archives)
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
   * [Paths.](#paths)
@@ -11744,6 +11745,43 @@ for os.read_dir('logs')! |e|:
 - Data that is not in the format, cut short or damaged is `error.Corrupt`. The checksums of gzip and zlib are checked. Those of zstd and xz are not checked yet.
 - Zstd and xz cannot be written: `compress.pack(.zstd, ...)` panics. Old `.lzma` files and xz with a BCJ filter (`xz --x86`) are `error.Corrupt`.
 - `compress.detect` is a guess from the first bytes. A zlib header is only two bytes, and some text starts with the same two (`x^2`), so read the result of `unpack` rather than trust `detect` alone.
+
+### Archives.
+The `archive` module reads and writes tar and zip archives (Python's `tarfile`, `zipfile` and `shutil.unpack_archive`, Go's `archive/tar` and `archive/zip`). It writes `.tar`, `.tar.gz` (`.tgz`) and `.zip`, and it also reads `.tar.zst` and `.tar.xz`. The files go through as streams, so a large archive does not go into memory.
+
+`archive.create(dest, paths)` writes the files and directories of `paths`, and `archive.extract(src, dest)` unpacks an archive into a directory, which is made when it is missing. The format of `create` follows the name of `dest`, and the format that is read is found from the first bytes:
+```cy
+use archive
+
+archive.create('backup.tar.gz', {'notes', 'config.toml'})!
+archive.extract('backup.tar.gz', 'restore')!
+
+for archive.list('backup.tar.gz')! |e|:
+    print('%{e.kind} %{e.name} %{e.size}')
+```
+`archive.open(src)` reads the entries one at a time, and `archive.writer(dest)` adds them one at a time:
+```cy
+use archive
+
+r := archive.open('site.zip')!
+while r.next()! |e|:
+    if e.name == 'VERSION':
+        print(str(r.read()!))
+
+w := archive.writer('release.zip')!
+w.add_path('build/app', 'app')!
+w.add_bytes('VERSION', '1.4.0\n')!
+w.finish()!
+```
+- `extract` refuses what would reach outside its directory with `error.UnsafePath`: an absolute name, a drive (`C:`), a `..` part, a directory of the path that is a link, and a link whose target is outside. A file or link that is already at the path of an entry is replaced, not followed.
+- `extract` holds the files of the archive to 4 GiB and 100000 entries (`error.TooBig`), so that a small archive cannot fill the disk. `archive.ExtractOptions` sets other limits, and `links: .skip` skips every link.
+- A file keeps its permission bits and its modification time. setuid, setgid and sticky are dropped, and its owner can always read and write it. Owners are not set. Devices and FIFOs are skipped.
+- A hard link of a tar copies a file that was unpacked before it. Links are skipped on Windows.
+- A damaged archive, a wrong checksum and a file that is not the size that its entry says are `error.InvalidArchive`. zip64 (past 4 GiB or 65534 entries) and encrypted zip entries are `error.Unsupported`; an encrypted entry fails when it is read, so `list` still works.
+- xz unpacks a whole block at a time, and a block past 1 GiB is `error.TooBig`. `xz` without `-T` writes one block for the whole file, so pack a large `.tar.xz` with `xz -T0`, or use gzip or zstd.
+- On Windows a name with `:`, a reserved name such as `CON` or `NUL`, or a part that ends with `.` or a space is `error.UnsafePath` too.
+- `create` adds a directory with what is under it, in the order of the names. `archive.CreateOptions` has `base`, a directory that the paths are relative to, and `mtime`, one time for every entry, so that the same files give the same archive. A tar keeps links as links, and a zip holds the file that a link points to, and skips a link to nothing.
+- A `Writer` that goes away before `finish` removes its file, and so does a `create` that fails. After an `add_*` that failed while it wrote, the `Writer` returns that error again, so a broken archive is never finished.
 
 ### Regular expressions.
 The `regex` module searches text with regular expressions. Matching never backtracks: a search takes time linear in the length of the input, whatever the pattern. The syntax is a subset of the syntax of the Rust `regex` crate, which is also the default syntax of [ripgrep](https://github.com/BurntSushi/ripgrep). A pattern that compiles here matches what it matches there:

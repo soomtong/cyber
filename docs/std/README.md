@@ -45,6 +45,7 @@ prints every signature.
 | [cbor](cbor.md) | CBOR, a binary format. |
 | [binary](binary.md) | Integers and floats inside bytes. |
 | [compress](compress.md) | gzip, zlib, deflate, and reading zstd and xz. |
+| [archive](archive.md) | tar, tar.gz and zip both ways, tar.zst and tar.xz for reading, with safe `extract`. |
 | [encoding](encoding.md) | Base64, hex and HTML escapes. |
 | [mime](mime.md) | Media types of files by their extension. |
 | [hash](hash.md) | Digests, HMAC and checksums. |

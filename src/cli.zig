@@ -8,6 +8,7 @@ const http_mod = @import("std/http.zig");
 const pg_mod = @import("std/postgres.zig");
 const mysql_mod = @import("std/mysql.zig");
 const sqlite_mod = @import("std/sqlite.zig");
+const archive_mod = @import("std/archive.zig");
 const pool_mod = @import("std/pool.zig");
 const test_mod = @import("std/test.zig");
 const cache = @import("cache.zig");
@@ -99,6 +100,7 @@ const named_std_mods = [_]StdEntry{
     .{ "postgres", .{ .src = pg_mod.Src, .bind_fn = &pg_mod.bind } },
     .{ "mysql", .{ .src = mysql_mod.Src, .bind_fn = &mysql_mod.bind } },
     .{ "sqlite", .{ .src = sqlite_mod.Src, .bind_fn = &sqlite_mod.bind } },
+    .{ "archive", .{ .src = archive_mod.Src, .bind_fn = &archive_mod.bind } },
     .{ "cli", .{ .src = Src, .bind_fn = &bind } },
 };
 

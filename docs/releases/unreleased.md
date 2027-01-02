@@ -121,6 +121,9 @@
 
 ## 표준 모듈
 
+- 새 모듈 `archive`: tar · tar.gz · zip 쓰기와 읽기, tar.zst · tar.xz 읽기. `create` · `extract` · `list` ·
+  `open`(항목 반복, `read` · `read_part`) · `writer`(`add_path` · `add_bytes` · `add_dir` · `finish`). `extract`는 절대
+  경로 · `..` · 링크 경유 · 바깥 링크를 `error.UnsafePath`로 거절하고, 크기 4 GiB · 항목 100000개 한도(`error.TooBig`).
 - `os.Cmd.start_pty(opts)` → `os.Pty`: 의사 터미널로 프로그램을 띄운다(macOS · Linux). `read` · `read(timeout)` ·
   `read_all` · `write` · `resize` · `wait` · `wait_code` · `kill` · `pid`. `TERM=xterm-256color`, 값이 사라지면
   hangup 뒤 프로세스 그룹에 `SIGKILL`. Windows는 ConPTY(1809 이상, 배치 파일은 `error.InvalidArgument`).

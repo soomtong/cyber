@@ -289,6 +289,7 @@ std_mods := []ModulePair{
     {path: '../src/std/pool.cy', section: 'pool'},
     {path: '../src/std/tls.cy', section: 'tls'},
     {path: '../src/std/compress.cy', section: 'compress'},
+    {path: '../src/std/archive.cy', section: 'archive'},
     {path: '../src/std/toml.cy', section: 'toml'},
 }
 

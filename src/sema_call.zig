@@ -1031,6 +1031,15 @@ pub fn semaCancelPad(c: *cy.Chunk, key: usize, node: *ast.Node) anyerror!void {
         }
     }
     const skip: ?usize = if (c.cancel_pad_skip_proc == c.semaProcs.items.len) c.cancel_pad_skip else null;
+    // The value of a `return` whose locals are destructed (N-65).
+    const ret_local: ?usize = if (c.cancel_pad_ret) |id| blk: {
+        if (c.cancel_pad_ret_proc != c.semaProcs.items.len or id < var_end or id >= c.varStack.items.len) break :blk null;
+        break :blk if (c.varStack.items[id].type == .local) id else null;
+    } else null;
+    if (ret_local) |id| {
+        std.hash.autoHash(&hasher, @as(usize, 0x7265_7400));
+        std.hash.autoHash(&hasher, id);
+    }
     for (c.varStack.items[b.varStart..var_end], b.varStart..) |*local, i| {
         if (local.type != .local or skip == i) continue;
         std.hash.autoHash(&hasher, i);
@@ -1065,7 +1074,12 @@ pub fn semaCancelPad(c: *cy.Chunk, key: usize, node: *ast.Node) anyerror!void {
     try c.ir.pushStmtBlock(c.alloc);
     {
         errdefer _ = c.ir.popStmtBlock();
+        const pad_var_start = c.varStack.items.len;
         try sema_local.semaDestructBlock3(c, b, var_end);
+        if (ret_local) |id| try sema_local.semaDestructLocal(c, &c.varStack.items[id], node);
+        // A destructor call can declare a local (`_mark` of a borrowed argument). It belongs to the pad: the next pad
+        // or statement must not see it (the code generator checks that the locals are declared in order).
+        try sema_local.popLocals2(c, pad_var_start, true, node);
         if (proc.func.?.info.generator) {
             // The frame of a generator body leaves like the deinit block of a `yield`: `RET_Y` marks the
             // generator as done and returns to the consumer, whose own pad drops the generator.

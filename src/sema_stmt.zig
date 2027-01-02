@@ -1474,11 +1474,33 @@ pub fn semaReturnExpr(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !voi
 /// `value_start` is where the hidden locals of `expr` start when `expr` is the value of a `return` that the program
 /// wrote. It is null for an error that leaves the function (`f()!`).
 fn semaReturnExpr2(c: *cy.Chunk, expr: sema.ExprResult, value_start: ?usize, node: *ast.Node) !void {
+    const b = c.procBlock();
+    // A destructor of a local can suspend, and a cancel there must release the value too. So the value waits in a
+    // hidden local that the pads of the destructors destruct, and goes to the return slot after them (N-65).
+    if (c.proc().func != null and expr.type.isManaged() and !expr.type.info.borrow_only and destructsManaged(c, b)) {
+        const held = try sema_local.declareHiddenLocal(c, "_ret", expr.type, expr, node);
+        {
+            const saved = c.cancel_pad_ret;
+            const saved_proc = c.cancel_pad_ret_proc;
+            c.cancel_pad_ret = held.id;
+            c.cancel_pad_ret_proc = c.semaProcs.items.len;
+            defer {
+                c.cancel_pad_ret = saved;
+                c.cancel_pad_ret_proc = saved_proc;
+            }
+            try sema_local.semaDestructBlock3(c, b, held.id);
+        }
+        const read = try sema_expr.semaLocal(c, held.id, node);
+        c.varStack.items[held.id].type = .dead;
+        _ = try c.ir.pushStmt(.set_ret, node, .{ .right = read.ir });
+        _ = try c.ir.pushStmt(.ret, node, .{ .return_value = true });
+        c.block().endReachable = false;
+        return;
+    }
     _ = try c.ir.pushStmt(.set_ret, node, .{
         .right = expr.ir,
     });
 
-    const b = c.procBlock();
     var late: std.ArrayListUnmanaged(sema.LocalId) = .empty;
     defer late.deinit(c.alloc);
     if (value_start) |start| {
@@ -1500,6 +1522,15 @@ fn semaReturnExpr2(c: *cy.Chunk, expr: sema.ExprResult, value_start: ?usize, nod
         .return_value = true,
     });
     c.block().endReachable = false;
+}
+
+/// Whether the function block `b` has a local whose destructor can run code of the program (`semaReturnExpr2`).
+fn destructsManaged(c: *cy.Chunk, b: *sema.Block) bool {
+    for (c.varStack.items[b.varStart..]) |local| {
+        if (local.type != .local or local.inner.local.lent) continue;
+        if (local.decl_t.isManaged()) return true;
+    }
+    return false;
 }
 
 /// Ends a generator without a value: `next` returns `none` and the generator is done.

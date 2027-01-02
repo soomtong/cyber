@@ -334,6 +334,8 @@
 - 안쪽 리스트를 가리키는 `scope` 결과를 지역에 담지 않고 그 리스트를 해제할 수 있는 배타 빌림과 같이 넘기면(`usr(first(o), p)`)
   해제된 메모리를 읽었다(N-370). 이제 호출 동안 결과가 가리키는 곳을 표시해 'Cannot change ... while a call or a loop up
   the stack borrows `first(o)` ...' panic이 난다.
+- `return`이 지역 변수를 정리하는 동안 소멸자(`@deinit`)가 `suspend`하고 그 fiber를 cancel하면, 반환하던 값이 새었다
+  (N-65). 이제 cancel이 그 값도 풀어 준다.
 - 빌림을 잡은 클로저가 함수 포인터 지역 변수도 잡으면 그 사본의 상자가 새어 프로그램 끝에 'Memory leak: 1 heap object ...
   `funcptr_t` x1.' panic이 났다(N-83). 이제 클로저와 같이 풀린다.
 - 벡터 리터럴에 다른 타입의 원소를 넣으면(`[2]V`에 `{W{x: 1}, W{x: 1}}`) 'Internal error: the code generator does not cover

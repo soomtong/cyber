@@ -1405,9 +1405,13 @@ N-218 절)는 함수가 `o` 안을 빌릴지 모르므로 그릇 전체(`&ys`)�
   bs[i].c: case .s |&x|: bs = {}`(`bs []^B`)는 객체를 붙잡고 있어 안전한데, `bs` 버퍼의 표시 때문에 해제 검사가
   panic했다(전체 테스트 `alias_switch_capture_ok`). 호출 인자는 전부터 참조에서 멈췄다(`nextSliceHop`). 지역 변수는
   참조를 지나 빌릴 수 없다('Keep the reference in a local first').
-- 남은 것(N-239): 평범한 데이터 원소의 빌림(`&o.*[1][0]`, `[][]int`)은 바깥 버퍼만 표시하므로 안쪽 버퍼의 해제를
-  잡지 못한다. 칸 자체(`p.*`)를 검사하면 `for xs |&&x|: x.* = {}`처럼 반복문이 표시한 버퍼 안을 쓰는 맞는 코드가
-  panic한다.
+- 평범한 데이터 원소의 빌림(`&o.*[1][0]`, `[][]int`)은 바깥 버퍼만 표시해 안쪽 버퍼의 해제를 잡지 못했다(N-239,
+  2027-01-02 닫힘). 칸 자체(`p.*`)를 검사하면 `for xs |&&x|: x.* = {}`처럼 반복문이 표시한 버퍼 안을 쓰는 맞는 코드가
+  panic하므로 버렸다. 대신 다른 리스트 원소 안의 평범한 slice를 지역이나 루프가 빌리면 그 slice의 원소를 표시하고
+  (`holdPlainElems`, `markLoopSlice`), 평범한 버퍼의 해제 · 이동도 `check_free`로 검사한다. 평범한 원소의 쓰기는
+  검사하지 않으므로 이 표시는 해제에만 걸린다. `@isUniqueRef`는 host 호출이라 해제마다 부르면 비싸다. 그래서 what의
+  첫 바이트 2로 버퍼 객체를 넘기고, `BORROW_CHECK` opcode가 표시가 있을 때만 들어가는 `borrowCheck2`에서 참조 수와
+  원소 범위를 읽는다(새 opcode · intrinsic 없음, 서브에이전트 상의). 200만 번 만들고 늘리는 측정에서 차이가 없었다.
 - 비용: `[]T`(관리형 `T`)의 해제마다 표시가 없을 때 끝나는 `@borrow_check` 하나가 는다.
 - 테스트 `memory/slice_free_through_borrow`, `slice_free_through_borrow_panic`, `slice_free_if_arg_panic`,
   `slice_grow_through_borrow_panic`, `slice_free_receiver_field_panic`, `slice_remove_through_borrow_panic`,

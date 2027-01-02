@@ -2133,7 +2133,8 @@ checked. A loop or a `switch` case that reads an element of a list in what a `sc
 (`for fh(&hs).its[0].ns.span() |v|`, `switch xc(&x).cs[0]:` with a case that borrows the payload: '... is in the elements
 of a list that cannot be found again after the statement, so it cannot be checked while a loop or a case reads it.'). So is a list behind a reference that a global holds, lent to a `scope` call (`r := fstp(gp)`, `fstp(&gp.*)`,
 `fstp(gq.?)` of `gq ?^P` or `fstp(gh.r)` of a field, for `gp ^P`, where `fstp` returns `&t.rows[0][1]`): the call holds a copy of the reference that ends with the statement.
-Keep the reference in a local first (`q := gp`, then `r := fstp(q)`). A call marks only the outer lists that its `scope` argument lends, so a local or a loop cannot keep what a
+Keep the reference in a local first (`q := gp`, then `r := fstp(q)`). A function that returns no borrow into the
+elements of such a list, also through the functions it calls, is fine (`c := cnt(gp)` where `cnt` returns `&t.n`). A call marks only the outer lists that its `scope` argument lends, so a local or a loop cannot keep what a
 `scope` function returns from a list inside an element of such a list (`fn (scope &H) fst() -> scope &It: return
 &self.es[0].items[0]`, `a[0].kids.span()`, a list in a vector field `&self.vs[0][0]` or in a map value
 `&self.m['a'][0]`): `v := h.fst()` is the error

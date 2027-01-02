@@ -6363,6 +6363,8 @@ const BorrowedPlace = struct {
     own_list: bool = false,
     /// The hidden local of the branch expression that gave the place (`collectBranchPlaces`).
     branch_res: ?*ir.Expr = null,
+    /// With `elems`: the `scope` call that is lent the list (`collectArgSlices` under `collectSlicePlaces`).
+    lent_to: ?*ir.Expr = null,
 };
 
 /// Adds to `out` the places that the value `expr` borrows: `&p`, the receiver of a `scope` call, and those in a struct
@@ -8314,6 +8316,16 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
                 // So does the result of a call that an argument took (`pick(&firstl(&ys)[0])`, N-321). A loop marks its
                 // iterable itself. So does the copy of a reference that a global holds (`fstp(G)` for `G ^P`, N-241).
                 // So does a field of a literal that the statement made (`&W{s: cs.span()}.s[0][0]`, N-233).
+                // A list in what a reference of a global holds, which a `scope` call is lent (`cnt(gp)` for `gp ^P`), needs
+                // no mark when the function cannot return a borrow into its elements. That is known once the bodies are
+                // checked (`checkScopeKeeps`, N-352).
+                if (place_idx < branch_start and place.elems and place.lent_to != null and slice == place.place and
+                    isManagedSlice(c, slice.type) and globalRefCopyRoot(c, slice) and scopeCalleeOf(c, place.lent_to.?) != null)
+                {
+                    const chain = try appendChain(c, place.lent_to.?);
+                    try c.compiler.scope_keeps.append(c.alloc, .{ .chunk = c, .node = place.node, .chain = chain, .exact_span = false, .unfound = true });
+                    continue;
+                }
                 if (place_idx < branch_start and (slice.node.type() == .callExpr or tempCallUnder(c, slice) != null or globalRefCopyRoot(c, slice) or literalTempRoot(c, slice)) and
                     (isManagedSlice(c, slice.type) or (isMarkedSpan(c, slice.type) and !try spanElemsMarked(c, slice))))
                 {
@@ -8438,7 +8450,9 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 // through it. Its list needs only its owner marked (`ScopeKeep.exact_span`).
                 if (c.alias_note_keeps and expr.type.info.borrow_only) try noteScopeKeep(c, expr, isMarkedSpan(c, expr.type));
                 try collectSlicePlaces(c, call.args[idx], out);
+                const lent_start = out.items.len;
                 try collectArgSlices(c, call.args[idx], expr.type, out);
+                for (out.items[lent_start..]) |*lent| lent.lent_to = expr;
                 // A branch expression as the argument (`first(if (k == 0) &a else &b)`, N-336), for a local that keeps
                 // the result: the marks read the paths of the branch that ran (`holdSliceBuffers`).
                 if (c.alias_branch_places) {
@@ -8508,6 +8522,9 @@ pub const ScopeKeep = struct {
     /// The `scope` call in a branch whose value a local keeps (`hod(&h) ?else &e`). Only what it returns out of an option
     /// or a case is checked here (N-365); the branch marks what its argument lends (`collectBranchArgSlices2`).
     branch_call: ?*ast.Node = null,
+    /// The call is lent a list that cannot be found again after the statement (`cnt(gp)` for `gp ^P`). The local is
+    /// rejected if the call can return a borrow into its elements (N-352).
+    unfound: bool = false,
 };
 
 /// Records in `Compiler.scope_chain` the `scope` call `call` and those whose results its argument is or borrows into
@@ -8813,6 +8830,11 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
     }
     for (compiler.scope_keeps.items) |k| {
         const s = chainState(compiler, k.chain);
+        if (k.unfound) {
+            if (!s.elem and !s.inner and !s.deep and !s.case_ref and !s.case_inner) continue;
+            const c = k.chunk;
+            return c.reportErrorFmt("`{}` borrows into the elements of a list that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the list in a local first.", &.{v(placeText(c, k.node))}, k.node);
+        }
         if (k.branch_call) |call_node| {
             if (!s.case_ref and !s.case_inner) continue;
             const c = k.chunk;

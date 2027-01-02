@@ -731,14 +731,17 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
     defer set.deinit(c);
     var outer = sema_move.lateCode(c, seqStart(seqs));
     try set.collect(c, args[0..n], nodes[0..n], seqs[0..n], skip, outer);
+    for (set.borrows.items) |*b| {
+        if (b.unmarkable and exclusiveLeads(c, set.borrows.items, b.target_t)) {
+            return c.reportErrorFmt("`{}` can point into a list behind a borrow that a vector, an option or a case holds in what it is lent, which the call cannot mark, and another argument of the call can free it. Keep that borrow in a local first.", &.{v(placeText(c, b.node))}, b.node);
+        }
+    }
     if (!needsChecks(c, set.borrows.items)) return false;
     // The checks are statements before the call. They would move a later argument before an earlier one that cannot be
     // evaluated early (`link(first(&o), &&row, second(), &zs[0])`), so the call only gets the checks of `markCallArgs`.
     if (sema_move.flushReorders(c)) {
         // A borrow that the call must mark while it runs cannot be marked without the checks (N-372): refuse it.
-        if (needsMarks(c, set.borrows.items)) |b| {
-            return c.reportErrorFmt("`{}` can point into a list that another argument of the call can free. The mark that the call needs is a statement before it, which would run an argument before an earlier one that runs code. Evaluate the arguments that run code into locals before the call.", &.{v(placeText(c, b.node))}, b.node);
-        }
+        if (needsMarks(c, set.borrows.items)) |b| return reportUnmarked(c, b);
         return false;
     }
     if (c.ir.seq_pending > 0) {
@@ -786,7 +789,10 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
 
     // A mark ends after the call, so the call becomes a statement of its own (`endCallMarks`). It would then run before
     // an argument of an outer call that cannot be evaluated earlier (`eat(pick(&o), l.add(&xs[1][0]))`).
-    if (outer != null) return true;
+    if (outer != null) {
+        if (needsMarks(c, set.borrows.items)) |b| return reportUnmarked(c, b);
+        return true;
+    }
     for (set.borrows.items) |*b| {
         if (b.ex) continue;
         // The value of a branch is in its hidden local, which points to what the branch that ran gave: its target is
@@ -799,6 +805,7 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
                 try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
                 continue;
             }
+            return reportUnmarked(c, b);
         }
         for (b.ranges.items) |*r| {
             const slice = r.slice orelse continue;
@@ -806,8 +813,14 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
             const inner = b.scope_inner and r.first and r.target != null and exclusiveLeads(c, set.borrows.items, b.target_t);
             if (!inner and !exclusiveLeads(c, set.borrows.items, slice.type)) continue;
             // A mark that starts before the code of an earlier argument would forbid changes that are allowed there.
-            if (!steadyPath(c, b.after_code, slice)) continue;
+            // A branch value is marked by its places (`markBranchArg`). Any other borrow that needs a mark and cannot
+            // have it is refused (N-372).
+            if (!steadyPath(c, b.after_code, slice)) {
+                if (!b.branch) return reportUnmarkedPath(c, b);
+                continue;
+            }
             const kind = try readyRange(c, b, r);
+            if (kind == .none and !b.branch) return reportUnmarkedPath(c, b);
             c.mark_unchecked = true;
             defer c.mark_unchecked = false;
             const id = switch (kind) {
@@ -819,6 +832,15 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
         }
     }
     return true;
+}
+
+/// A borrow that the call must mark while it runs cannot be marked (N-372).
+fn reportUnmarked(c: *cy.Chunk, b: *const ArgBorrow) anyerror {
+    return c.reportErrorFmt("`{}` can point into a list that another argument of the call can free. The mark that the call needs is a statement before it, which would run an argument before an earlier one that runs code. Evaluate the arguments that run code into locals before the call.", &.{v(placeText(c, b.node))}, b.node);
+}
+
+fn reportUnmarkedPath(c: *cy.Chunk, b: *const ArgBorrow) anyerror {
+    return c.reportErrorFmt("`{}` can point into a list that another argument of the call can free, and the path to the list cannot be read again when the call runs, so the call cannot mark it. Keep the borrow in a local first.", &.{v(placeText(c, b.node))}, b.node);
 }
 
 /// The shared borrow of `borrows` that `checkArgBorrows` would mark while the call runs (its last loop), or null.
@@ -837,6 +859,7 @@ fn needsMarks(c: *cy.Chunk, borrows: []const ArgBorrow) ?*const ArgBorrow {
 
 /// Whether `checkArgBorrows` has a check or a mark to write for `borrows`.
 fn needsChecks(c: *cy.Chunk, borrows: []const ArgBorrow) bool {
+    if (needsMarks(c, borrows) != null) return true;
     for (borrows, 0..) |*b, i| {
         for (b.ranges.items) |rb| {
             if (b.ex and rb.slice != null and (rb.first or canFree(b.target_t))) return true;
@@ -917,6 +940,10 @@ const ArgBorrow = struct {
     /// lent (`usr(first(o), p)`, `scopeResultCalls`). Its target is marked while the call runs when an exclusive
     /// argument can lead to such a list (N-370).
     scope_inner: bool = false,
+    /// What a `scope` call is lent holds a borrow in a vector, an option or a case (`B{v [2]&[]int}`), or past the depth,
+    /// whose list cannot be named as a place to mark (`addPlainSlicesIn`, N-372). The call is refused when an exclusive
+    /// argument can lead to its target.
+    unmarkable: bool = false,
 };
 
 /// The entries of `ir.Buffer.local_writes` and `borrow_roots` that expressions which run code of the program added. The
@@ -1207,8 +1234,10 @@ fn plainElemSlice(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
     return null;
 }
 
-/// Adds the lists of plain data that the borrow `arg` of a `scope` call lends when a local holds it (`head(q)` of
-/// `q := &o.*[1]`, `vf(h)` of `h := &hs.*[0]` with `fs []float`), where the result of type `ret_t` can point (N-372).
+/// Adds the lists of plain data that the argument `arg` of a `scope` call lends, where the result of type `ret_t` can
+/// point (N-372), when a borrow that a local holds is on the way to them: the argument itself (`head(q)` of
+/// `q := &o.*[1]`, `vf(h)` of `h := &hs.*[0]` with `fs []float`) or a borrow in what it lends (`hq(&b)` of
+/// `b := B{q: &o.*[1]}`). A list reached only through parameters is checked by the caller.
 fn addPlainLentRanges(c: *cy.Chunk, b: *ArgBorrow, arg_: *ir.Expr, ret_t: *cy.Type) !void {
     const arg = copiedFrom(c, arg_);
     const target = if (arg.code == .address_of) arg.cast(.address_of).expr else blk: {
@@ -1216,33 +1245,41 @@ fn addPlainLentRanges(c: *cy.Chunk, b: *ArgBorrow, arg_: *ir.Expr, ret_t: *cy.Ty
         const child = arg.type.getRefLikeChild() orelse return;
         break :blk try c.ir.newExpr(.deref, child, arg.node, .{ .expr = arg });
     };
-    if (!try behindBorrowLocal(c, target)) return;
     const target_t = ret_t.getRefLikeChild() orelse ret_t;
-    try addPlainSlicesIn(c, b, target, target_t, 0);
+    try addPlainSlicesIn(c, b, target, target_t, try behindBorrowLocal(c, target), 0);
 }
 
-/// `addPlainLentRanges` for the value at `place`: a list of plain data, or the fields of a struct. A list that cannot be
-/// named as a place of its own (in an option, a choice or a vector, or past the depth) is covered by the place of the
-/// value that holds it, which is compared with the other arguments (`comparePair`).
-fn addPlainSlicesIn(c: *cy.Chunk, b: *ArgBorrow, place: *ir.Expr, target_t: *cy.Type, depth: usize) !void {
+/// `addPlainLentRanges` for the value at `place`: a list of plain data, or the fields of a struct, and the targets of
+/// the borrows in them. `local` tells that a borrow that a local holds is on the way. A list that cannot be named as a
+/// place of its own (in an option, a choice or a vector, or past the depth) is covered by the place of the value that
+/// holds it, which is compared with the other arguments (`comparePair`), and one behind a borrow there makes the call
+/// `unmarkable`.
+fn addPlainSlicesIn(c: *cy.Chunk, b: *ArgBorrow, place: *ir.Expr, target_t: *cy.Type, local: bool, depth: usize) !void {
     const t = place.type;
     if (t.isInstanceOf(c.sema.slice_tmpl)) {
-        if (isManagedSlice(c, t) or !mayHold(c, elemType(place), target_t, 0)) return;
+        if (!local or isManagedSlice(c, t) or !mayHold(c, elemType(place), target_t, 0)) return;
         return addPlainList(c, b, place);
     }
     // A borrow in the value (`b.q` of `B{q &[]int}`) lends what it points to.
     if (isBorrowType(t)) {
-        if (depth > 4) return;
         const child = t.getRefLikeChild() orelse return;
-        return addPlainSlicesIn(c, b, try c.ir.newExpr(.deref, child, place.node, .{ .expr = place }), target_t, depth + 1);
+        const behind_local = local or try borrowFromLocal(c, place);
+        if (depth > 4) {
+            if (behind_local and (child.isManaged() or child.info.borrow_only)) b.unmarkable = true;
+            return;
+        }
+        return addPlainSlicesIn(c, b, try c.ir.newExpr(.deref, child, place.node, .{ .expr = place }), target_t, behind_local, depth + 1);
     }
     if ((!t.isManaged() and !t.info.borrow_only) or t.id() == bt.Str) return;
     if (t.kind() != .struct_t or depth > 4) {
-        return addRange(c, b, .{ .target = place, .slice = null, .type = t, .first = false });
+        // A list in the memory of the value is covered by its place. One behind a borrow in it is not.
+        if (t.info.borrow_only and (local or try borrowFromLocal(c, place))) b.unmarkable = true;
+        if (local and t.isManaged()) try addRange(c, b, .{ .target = place, .slice = null, .type = t, .first = false });
+        return;
     }
     for (t.fields() orelse return, 0..) |f, i| {
         const field = try c.ir.newExpr(.field, f.type, place.node, .{ .rec = place, .idx = @intCast(i) });
-        try addPlainSlicesIn(c, b, field, target_t, depth + 1);
+        try addPlainSlicesIn(c, b, field, target_t, local, depth + 1);
     }
 }
 
@@ -9196,16 +9233,41 @@ fn keptParam(c: *cy.Chunk, id: sema.LocalId) bool {
     const node = c.proc().node;
     // The target of a `&&B` whose `B` holds borrows can be rebound by any code that gets the borrow (`setq(b, &x)`,
     // `bb := b; bb.q = &x`): it is never taken as what the caller lent.
-    if (decl_t.kind() == .ex_borrow) {
-        if ((decl_t.getRefLikeChild() orelse decl_t).info.borrow_only) {
-            local.rebound = .yes;
-            return false;
-        }
+    if (holdsExBorrowOfBorrows(decl_t, 0)) {
+        local.rebound = .yes;
+        return false;
     }
     const rebound = cy.sema_move.replacesVar(name, node) or
         (!isBorrowType(decl_t) and decl_t.info.borrow_only and cy.sema_move.changesValue(.{ .name = name, .t = decl_t }, node));
     local.rebound = if (rebound) .yes else .no;
     return !rebound;
+}
+
+/// Whether a value of type `t` holds an exclusive borrow of a value that holds borrows (`&&B`, `W{b &&B}`, `?&&B`): code
+/// that gets it can rebind the borrows behind it (`keptParam`).
+fn holdsExBorrowOfBorrows(t: *cy.Type, depth: usize) bool {
+    if (depth > 8) return t.info.borrow_only;
+    if (!t.info.borrow_only) return false;
+    switch (t.kind()) {
+        .ex_borrow => return (t.getRefLikeChild() orelse return true).info.borrow_only,
+        .borrow => return false,
+        .struct_t => {
+            for (t.fields() orelse return false) |f| {
+                if (holdsExBorrowOfBorrows(f.type, depth + 1)) return true;
+            }
+            return false;
+        },
+        .option => return holdsExBorrowOfBorrows(t.cast(.option).child_t, depth + 1),
+        .vector => return holdsExBorrowOfBorrows(t.cast(.vector).elem_t, depth + 1),
+        .partial_vector => return holdsExBorrowOfBorrows(t.cast(.partial_vector).elem_t, depth + 1),
+        .choice, .result => {
+            for (t.cases() orelse return true) |case| {
+                if (holdsExBorrowOfBorrows(case.payload_t, depth + 1)) return true;
+            }
+            return false;
+        },
+        else => return true,
+    }
 }
 
 /// What a `scope` call is lent (`lentType`): a value of type `t`, which with `in_elems` can be in the elements of a list.

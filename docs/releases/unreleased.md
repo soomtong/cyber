@@ -354,6 +354,9 @@
   표시한다. 뒤 인자가 코드를 실행해 표시하면 순서가 바뀌는 호출(`usr5(first(o), p, g())`)은 '`first(o)` can point into a
   list that another argument of the call can free. ...' 오류다(깨지는 변경, 전에는 해제된 메모리를 읽었다).
   가지 식으로 고른 `scope` 결과(`usr(if (c) first(o) else second(o), p)`)도 호출 동안 표시한다.
+  빌려 준 값의 벡터 · 옵션 · case 안 빌림 뒤 리스트로 돌려줄 수 있는 호출(`hq(&b)`, `b := B{v: {&o.*[0], &o.*[1]}}`)은 표시할
+  수 없어, 그 리스트를 풀 수 있는 `&&` 인자와 함께면 '`hq(&b)` can point into a list behind a borrow that a vector, an option
+  or a case holds in what it is lent, ...' 오류다.
 - 매개변수나 그 빌림 필드를 본문에서 다시 묶은 뒤(`q = &o.*[1]`, `b.q = &o.*[1]`) `scope` 호출에 빌려 준 결과를 지역에 담으면, 빌림을 거친 해제 뒤 해제된 메모리를
   읽었다(N-371). 이제 다시 묶은 매개변수는 지역 빌림처럼 표시해 'Cannot change `the elements of a list` while a local
   borrows ...' panic이다.

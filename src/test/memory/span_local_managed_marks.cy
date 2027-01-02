@@ -17,6 +17,11 @@ fn grow(o &[][]str, p &&[]str) -> int:
         p.append('x')
     return n + p.len()
 
+fn insert(o &[][]str, p &&[]str) -> str:
+    s := o.*[1].span()
+    p.insert(0, 'z')
+    return s[0] + s[1]
+
 fn shared(o &[][]str, p &&[]str) -> str:
     s := o.*[1].span()
     p.* = {}
@@ -28,6 +33,9 @@ t.eq(show(&ys, &&xs[1]), '262')
 zs := [][]str{{'1', '5'}, {'2', '6'}}
 ws := zs
 t.eq(grow(&ws, &&zs[1]), 24)
+is := [][]str{{'1', '5'}, {'2', '6'}}
+js := is
+t.eq(insert(&js, &&is[1]), 'z2')
 vs := [][]str{{'1', '5'}, {'2', '6'}}
 us := vs
 keep := vs[1]

@@ -15,11 +15,11 @@ print(xs == xs)
 --cytest: error
 --CompileError: `^Dyn[Shape]` has no `==` operator.
 --
---core:2652:12:
+--core:2661:12:
 --        if a[i] != b[i]:
 --           ^~~~~~~~~~~~
 --While specializing `[&]^Dyn[Shape]` here:
---core:2430:24:
+--core:2439:24:
 --    fn span() -> scope [&]T
 --                       ^~~~
 --While specializing `AsSpan[^Dyn[Shape]]` here:

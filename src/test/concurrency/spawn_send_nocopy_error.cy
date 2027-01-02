@@ -10,15 +10,15 @@ _ = spawn take(Res{name: 'a'})
 --cytest: error
 --CompileError: Expected sendable: `Res`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, `Array`s, `Map`s, vectors, options, choices, boxes and structs of those. A `NoCopy` struct or choice, or one with `@deinit`, needs a method `@send(dst Thread) -> Self`.
 --
---core:8551:9:
+--core:8560:9:
 --        meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@check_sendable[Res]` here:
---core:8511:9:
+--core:8520:9:
 --        @check_sendable(param.type)
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@send_args[<FuncSig>]` here:
---core:8537:20:
+--core:8546:20:
 --    thread_args := @send_args(thread, &args)
 --                   ^~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@spawn[<FuncSig>]` here:

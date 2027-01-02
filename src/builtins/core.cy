@@ -2067,6 +2067,7 @@ fn (&Slice[]) drop_tail():
         count := (as[Ptr[int]] self.ptr)[-1]
         if count != self._len:
             check_drop(T, self.ptr + self._len, count - self._len)
+            check_header(@unsafeCast(Ptr[RawBuffer[byte]], self.buf))
             for self._len..count |i|:
                 @destruct(T, self.ptr + i)
             (as[Ptr[int]] self.ptr)[-1] = self._len
@@ -2089,6 +2090,12 @@ fn (&Slice[]) drop_tail():
 -fn check_free(buf Ptr[RawBuffer[byte]]):
     if buf != none:
         @borrow_check(@unsafeCast(int, buf), 0, '\x02the elements of a list')
+
+-- `check_free` of only the count in the header, for a buffer of managed elements that stays but destructs some of
+-- them in place (`drop_tail`, `remove`), which a local span of the elements would read (N-369).
+-fn check_header(buf Ptr[RawBuffer[byte]]):
+    if buf != none:
+        @borrow_check(@unsafeCast(int, buf), 0, '\x03the elements of a list')
 
 -- `check_drop` for elements that stay in the buffer, where other values move in or are written later (`remove`,
 -- `size_down`). An element that owns no memory is not freed, but a borrow into its payload would see another case
@@ -2301,6 +2308,8 @@ fn (&&Slice[]) remove(idx int):
     self.reserve_own(n)
     -- The elements after `idx` move to the left.
     check_reuse(T, self.ptr + idx, n - idx)
+    #if type.managed(T):
+        check_header(@unsafeCast(Ptr[RawBuffer[byte]], self.buf))
     @destruct(T, self.ptr + idx)
     -- Move rest to the left.
     size := type.size(T) * (self._len-idx-1)

@@ -26,7 +26,7 @@ _ = f.cancel()
 --@MainPath():8:5 R.@deinit:
 --    panic('deinit %{self.id}')
 --    ^
---core:5652:9 @destruct[R]:
+--core:5661:9 @destruct[R]:
 --        val.@deinit()
 --        ^
 --@MainPath():10:1 inner:
@@ -35,13 +35,13 @@ _ = f.cancel()
 --@MainPath():16:5 run:
 --    inner()
 --    ^
---core:8171:8 @fiber_entry[<FuncSig>]:
+--core:8180:8 @fiber_entry[<FuncSig>]:
 --    if @fiber_cancelled():
 --       ^
---core:8099:33 fiber_cancel:
+--core:8108:33 fiber_cancel:
 --    while @bitCast(FiberStatus, @fiber_resume(state)) != .done:
 --                                ^
---core:8089:12 Fiber.cancel:
+--core:8098:12 Fiber.cancel:
 --    return fiber_cancel(self.state)
 --           ^
 --@MainPath():20:5 main:

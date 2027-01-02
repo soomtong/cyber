@@ -25,16 +25,16 @@ h.m.get_or_put(K{id: 1}, {}).append('b')
 --@MainPath():13:9 K.==:
 --        g.?.m = {}
 --        ^
---core:5863:16 AutoEq[K]:
+--core:5872:16 AutoEq[K]:
 --        return a == b
 --               ^
---core:4479:12 HashMap.find_slot:
+--core:4488:12 HashMap.find_slot:
 --        if EQ(self._keys[slot], key):
 --           ^
---core:4352:13 HashMap.get_or_put:
+--core:4361:13 HashMap.get_or_put:
 --    slot := self.find_slot(key)
 --            ^
---core:4105:16 Map.get_or_put:
+--core:4114:16 Map.get_or_put:
 --        return self.base.get_or_put(key, val)
 --               ^
 --@MainPath():19:1 main:

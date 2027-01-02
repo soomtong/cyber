@@ -451,6 +451,11 @@
 - 다른 리스트 원소 안의 관리 원소 리스트를 span으로 지역에 담으면(`s := o.*[1].span()`, `o &[][]str`) 빌림을 거친
   안쪽 리스트의 해제 · 성장(`p.* = {}`, `p.append(v)`) 뒤에 해제된 메모리를 읽었다(N-369). 이제 버퍼 헤더를 표시해
   '... Cannot change `the elements of a list` while a local borrows ...'로 panic한다. span을 거친 쓰기는 그대로 된다.
+  제자리에서 원소를 없애는 연산(`p.pop()`, `p.clear()`, `p.remove(i)`, `p.size_down(n)`)도 헤더를 검사한다. 경로를
+  다시 읽을 수 없으면(`hh.elems()[0].tags.span()`) span이 원소를 표시한다.
+- N-239의 남은 꼴도 표시한다: 안쪽 리스트를 빌린 지역을 거친 span · 필드(`q.*.span()`, `&q.xs[0]`), 프로그램 `scope`
+  함수나 가지 식이 주는 것의 루프(`for first(&o.*[1]) |x|`, `for (if (k == 0) a else b) |x|`), 바깥 리스트를 빌려
+  받아 안쪽을 돌려주는 `scope` 함수의 결과를 담은 지역(`r := first(o)`).
 - 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담을 때, 함수가 리스트 원소 안을 돌려주지 않아도
   (`c := cnt(gp)`, `cnt`는 `&t.n`을 돌려줌) `P`에 리스트의 리스트가 있으면 '... cannot be found again ...'로
   거부했다(N-352). 이제 본문 검사 뒤 함수 요약(`Func.scope`)을 보고, 원소 안을 돌려줄 수 있을 때만(다른 함수를 거쳐도)

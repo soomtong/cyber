@@ -5,7 +5,7 @@ s.remove(5)
 --panic: The set does not have the value 5.
 --
 --[trace]
---core:4196:9 Set.remove:
+--core:4205:9 Set.remove:
 --        panic('The set does not have the value %{x}.')
 --        ^
 --@MainPath():2:1 main:

@@ -2207,9 +2207,14 @@ A list of plain data inside an element of another list is checked the same way w
 through a local that borrows it (`r := &q.*[0]` of `q := &o.*[1]`) and an element of a vector in it (`&o.*[1][0][1]` of
 `[][][2]int`). When the path to it cannot be read again after the statement (`r := &o.*[k + 1][0]`), the mark reads the
 borrow that the local holds. Writes of its plain elements are not checked, and the release costs nothing while no
-borrow is marked. A local span of a list of managed elements inside an element of another list
-(`s := o.*[1].span()` of `o &[][]str`) marks the header of its buffer, so releasing or moving the buffer through a
-borrow panics while writes through the span pass.
+borrow is marked. The same holds through a local borrow of the inner list (`s := q.*.span()`, `&q.xs[0]` of
+`q := &o.*[1]`), for a loop over what a `scope` function of the program or a branch expression gives
+(`for first(&o.*[1]) |x|`), and for a local that keeps what a `scope` function returns from the outer list it is lent
+(`r := first(o)`): the mark then reads the value that the loop or the local holds.
+A local span of a list of managed elements inside an element of another list
+(`s := o.*[1].span()` of `o &[][]str`) marks the header of its buffer, so releasing, moving or shrinking the buffer
+through a borrow (`p.* = {}`, `p.append(v)`, `p.pop()`, `p.remove(i)`) panics while writes through the span pass. When
+the path to the list cannot be read again (`hh.elems()[0].tags.span()`), the span marks its elements instead.
 When the element type holds a payload in place (an `enum` with payloads, an option, a result or a trait value, also as
 a field, as in `Pair[str, C]`), a
 reorder panics while any borrow holds its elements: a borrow capture such as `switch xs[0]: case .s |&x|` points into the

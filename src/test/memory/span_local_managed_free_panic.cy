@@ -14,13 +14,13 @@ fn main():
 --panic: Cannot change `the elements of a list` while a local borrows `o.*[1]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
---core:2091:9 check_free:
+--core:2092:9 check_free:
 --        @borrow_check(@unsafeCast(int, buf), 0, '\x02the elements of a list')
 --        ^
 --core:1810:9 Slice.@deinit:
 --        check_free(buf)
 --        ^
---core:5652:9 @destruct[[]str]:
+--core:5661:9 @destruct[[]str]:
 --        val.@deinit()
 --        ^
 --@MainPath():5:5 show:

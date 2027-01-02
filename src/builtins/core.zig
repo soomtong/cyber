@@ -1773,6 +1773,12 @@ pub fn borrowCheck(t: *cy.Thread, addr: usize, size: usize, what: []const u8) C.
 fn borrowCheck2(t: *cy.Thread, addr_: usize, size_: usize, what_: []const u8, within_ok: bool) C.Ret {
     var addr = addr_;
     var size = size_;
+    if (what_.len > 0 and what_[0] == 3) {
+        // The count in the header of a buffer that stays (`check_header` in `core.cy`).
+        const obj: *cy.HeapObject = @ptrFromInt(addr_);
+        if (obj.rc() != 1) return C.RetOk;
+        return borrowCheck2(t, addr_ + 8, 8, what_[1..], within_ok);
+    }
     if (what_.len > 0 and what_[0] == 2) {
         const obj: *cy.HeapObject = @ptrFromInt(addr_);
         if (obj.rc() != 1) return C.RetOk;

@@ -1057,12 +1057,25 @@ fn collectArgBorrows(c: *cy.Chunk, set: *ArgBorrows, expr: *ir.Expr, node: *ast.
         },
         else => {},
     }
-    if (!readsTwice(c, expr)) return;
+    if (!readsTwice(c, expr)) {
+        // A borrow read out of the value of a branch expression (`(if (c) W{r: &q.*[0]} else ...).r`) can point into a
+        // list of plain data behind a borrow that a local holds (N-372).
+        if (!isBorrowType(expr.type)) return;
+        var b = ArgBorrow{ .ex = expr.type.kind() == .ex_borrow, .node = node, .target_t = expr.type.getRefLikeChild().?, .early = early };
+        errdefer b.ranges.deinit(c.alloc);
+        try walkBranchPlain(c, expr, .{ .arg = &b }, false, 0);
+        if (b.ranges.items.len == 0 and !b.unmarkable) {
+            b.ranges.deinit(c.alloc);
+            return;
+        }
+        return set.add(c, &b);
+    }
     if (!isBorrowType(expr.type)) return collectHeldBorrows(c, set, expr, node, true, depth + 1);
     // A borrow that the function got itself, or that a local or a field holds.
     var b = ArgBorrow{ .ex = expr.type.kind() == .ex_borrow, .node = node, .target_t = expr.type.getRefLikeChild().? };
     errdefer b.ranges.deinit(c.alloc);
     try setPointer(c, &b, expr);
+    try walkBranchPlain(c, expr, .{ .arg = &b }, false, 0);
     try set.add(c, &b);
     const target = try derefOf(c, expr, node);
     return collectHeldBorrows(c, set, target, node, b.ex, depth + 1);
@@ -1146,9 +1159,7 @@ fn collectBranch(c: *cy.Chunk, set: *ArgBorrows, local: *ir.Expr, node: *ast.Nod
     }
     // A borrow of an element of a list of plain data behind a borrow that a local holds (`&q.*[0]` of `q := &o.*[1]`,
     // N-372) is no place in the elements of a list (`noteBorrowExpr`): the list is found from the values of the branches.
-    if (branchLocal(c, local)) |branch| {
-        for (c.alias_branch_values.items[branch.values[0]..branch.values[1]]) |val| try addBranchPlainLists(c, &b, val, 0);
-    }
+    try walkBranchPlain(c, local, .{ .arg = &b }, false, 0);
     if (is_borrow) try setPointer(c, &b, local);
     // A branch that gives what a `scope` call returns out of an inner list (`if (c) first(o) else first(o)`, N-372).
     if (is_borrow) b.scope_inner = try reachesInner(c, local);
@@ -1207,39 +1218,70 @@ fn addPlaceRanges(c: *cy.Chunk, b: *ArgBorrow, place: *ir.Expr, first_: bool) !v
 /// Adds the list of plain data `slice` that the borrow `b` points into. A shared borrow marks its buffer during the
 /// call. An exclusive one may write the elements, which a mark would forbid: the place of the list itself is compared
 /// with the other arguments instead (`comparePair`), which finds an argument that can replace it.
-/// The places in the lists of plain data that the branch value `val` borrows into behind a borrow that a local holds
-/// (`&q.*[0]`, `W{r: &q.*[0]}`), for `holdSliceBuffers`.
-fn collectBranchPlainPlaces(c: *cy.Chunk, val: *ir.Expr, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
-    if (depth > 8) return;
-    switch (val.code) {
-        .lift => return collectBranchPlainPlaces(c, val.cast(.lift).child, out, depth + 1),
-        .address_of => {
-            const place = val.cast(.address_of).expr;
-            if ((try plainElemSlice(c, place)) == null) return;
-            try out.append(c.alloc, .{ .place = place, .ex = val.type.info.ex_borrow, .node = val.node });
-        },
+/// Where `walkBranchPlain` puts what it finds: the ranges of an argument, or the places of a local that keeps the value.
+const BranchPlainOut = union(enum) {
+    arg: *ArgBorrow,
+    places: *std.ArrayListUnmanaged(BorrowedPlace),
+};
+
+/// Finds the borrows of elements of lists of plain data behind a borrow that a local holds (`&q.*[0]` of
+/// `q := &o.*[1]`) that the values of the branch expressions in `expr` give, also in a literal, a case, an option, a trait
+/// object or a field read of one (`W{r: if ...}`, `C.a(&q.*[0])`, `(if ...).r`, N-372). Such a borrow is no place in the
+/// elements of a list (`noteBorrowExpr`), so the branch has no record of it. `in_branch` tells that `expr` is a branch
+/// value. A value that holds a borrow and that this does not follow, or one past the depth, makes an argument
+/// `unmarkable` and a local an error.
+fn walkBranchPlain(c: *cy.Chunk, expr: *ir.Expr, out: BranchPlainOut, in_branch: bool, depth: usize) !void {
+    if (depth > 16) return branchPlainUnknown(c, expr, out, in_branch);
+    switch (expr.code) {
+        .lift => try walkBranchPlain(c, expr.cast(.lift).child, out, in_branch, depth + 1),
+        .init_case => try walkBranchPlain(c, expr.cast(.init_case).child, out, in_branch, depth + 1),
+        .case => try walkBranchPlain(c, expr.cast(.case).child, out, in_branch, depth + 1),
         .init => {
-            const init = val.cast(.init);
-            for (init.args[0..init.nargs]) |arg| try collectBranchPlainPlaces(c, arg, out, depth + 1);
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |a| try walkBranchPlain(c, a, out, in_branch, depth + 1);
+        },
+        .local => {
+            if (branchLocal(c, expr)) |branch| {
+                for (c.alias_branch_values.items[branch.values[0]..branch.values[1]]) |val| try walkBranchPlain(c, val, out, true, depth + 1);
+            } else if (hiddenInit(c, expr)) |init| try walkBranchPlain(c, init, out, in_branch, depth + 1);
+        },
+        .trait => try walkBranchPlain(c, expr.cast(.trait).ref, out, in_branch, depth + 1),
+        .field => try walkBranchPlain(c, expr.cast(.field).rec, out, in_branch, depth + 1),
+        .deref => try walkBranchPlain(c, expr.cast(.deref).expr, out, in_branch, depth + 1),
+        .unwrap_nz => try walkBranchPlain(c, expr.cast(.unwrap_nz).option, out, in_branch, depth + 1),
+        .unwrap_addr => try walkBranchPlain(c, expr.cast(.unwrap_addr).choice, out, in_branch, depth + 1),
+        .address_of => {
+            const place = expr.cast(.address_of).expr;
+            if (in_branch) {
+                if (try plainElemSlice(c, place)) |slice| switch (out) {
+                    .arg => |b| try addPlainList(c, b, slice),
+                    .places => |places| try places.append(c.alloc, .{ .place = place, .ex = expr.type.info.ex_borrow, .node = expr.node }),
+                };
+            }
+            switch (place.code) {
+                .init, .local, .field, .deref, .unwrap_nz, .unwrap_addr, .case, .call => try walkBranchPlain(c, place, out, in_branch, depth + 1),
+                else => {},
+            }
+        },
+        .call => {
+            const call = expr.cast(.call);
+            if (definedByProgram(c, call.func)) return;
+            // An option of the value (`?&int` of `&q.*[0]`) or an element read of a list.
+            if (call.numArgs == 1 and call.args[0].type.info.borrow_only) {
+                try walkBranchPlain(c, call.args[0], out, in_branch, depth + 1);
+            } else if (call.numArgs == 2 and std.mem.startsWith(u8, call.func.name(), "@index")) {
+                try walkBranchPlain(c, call.args[0], out, in_branch, depth + 1);
+            }
         },
         else => {},
     }
 }
 
-/// `addPlainList` for the lists of plain data that the branch value `val` borrows into behind a borrow that a local holds
-/// (`&q.*[0]`, `W{r: &q.*[0]}`).
-fn addBranchPlainLists(c: *cy.Chunk, b: *ArgBorrow, val: *ir.Expr, depth: usize) !void {
-    if (depth > 8) return;
-    switch (val.code) {
-        .lift => return addBranchPlainLists(c, b, val.cast(.lift).child, depth + 1),
-        .address_of => {
-            if (try plainElemSlice(c, val.cast(.address_of).expr)) |slice| try addPlainList(c, b, slice);
-        },
-        .init => {
-            const init = val.cast(.init);
-            for (init.args[0..init.nargs]) |arg| try addBranchPlainLists(c, b, arg, depth + 1);
-        },
-        else => {},
+fn branchPlainUnknown(c: *cy.Chunk, expr: *ir.Expr, out: BranchPlainOut, in_branch: bool) !void {
+    if (!in_branch or !expr.type.info.borrow_only) return;
+    switch (out) {
+        .arg => |b| b.unmarkable = true,
+        .places => return c.reportErrorFmt("`{}` holds a borrow from a branch expression that the checks cannot follow, so the borrow cannot be checked while a local keeps it. Keep the value of the branch expression in a local first.", &.{v(placeText(c, expr.node))}, expr.node),
     }
 }
 
@@ -8542,15 +8584,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         // borrowed. The borrows of its condition (`if (cnt(&(if ...).ns[0]) > 0) ...`) are not kept (N-322).
         var range: [2]usize = .{ created, c.alias_created.items.len };
         if (placeLocalRoot(p.init)) |root| {
-            if (branchLocal(c, root)) |branch| {
-                range = .{ branch.created[0], branch.created[1] };
-                // A borrow of an element of a list of plain data behind a borrow that a local holds (`&q.*[0]` of
-                // `q := &o.*[1]`) is no place in the elements of a list (`noteBorrowExpr`). The list is marked through
-                // the borrow that the local holds (`holdPlainElems`, N-372).
-                if (root == p.init) {
-                    for (c.alias_branch_values.items[branch.values[0]..branch.values[1]]) |val| try collectBranchPlainPlaces(c, val, &places, 0);
-                }
-            }
+            if (branchLocal(c, root)) |branch| range = .{ branch.created[0], branch.created[1] };
         }
         for (c.alias_created.items[@min(range[0], c.alias_created.items.len)..@min(range[1], c.alias_created.items.len)]) |e| {
             if (e.proc != p.proc or !e.slice or e.arg_only or e.call_only) continue;
@@ -8558,6 +8592,14 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
             try collectSlicePlaces(c, e.expr, &places);
             for (places.items[from..]) |*pl| pl.cond = e.cond;
         }
+    }
+    // A borrow that a branch value gives of an element of a list of plain data behind a borrow that a local holds
+    // (`&q.*[0]` of `q := &o.*[1]`, also in a literal or a field read of one) has no record of the branch. The list is
+    // marked through the borrow that the local holds (`holdPlainElems`, N-372).
+    {
+        const from = places.items.len;
+        try walkBranchPlain(c, p.init, .{ .places = &places }, false, 0);
+        if (places.items.len > from and branch_start > from) branch_start = from;
     }
     // A list that a branch expression gave and that the place indexes (`&(if (c) &ys[0] else &ys[1])[0]`, N-320) is
     // read out of the hidden local of the expression, which ends with the statement. The lists that its branches

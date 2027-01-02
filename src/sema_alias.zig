@@ -8449,8 +8449,10 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 // A span that a local keeps as it is marks the buffer it points into when a later statement borrows
                 // through it. Its list needs only its owner marked (`ScopeKeep.exact_span`).
                 if (c.alias_note_keeps and expr.type.info.borrow_only) try noteScopeKeep(c, expr, isMarkedSpan(c, expr.type));
-                try collectSlicePlaces(c, call.args[idx], out);
+                // The outermost call is kept for the lists lent to an inner one too (`first(id(gp))`): its chain holds
+                // every call on the way (`appendChain`). A builtin has none, and the list is then refused (N-352).
                 const lent_start = out.items.len;
+                try collectSlicePlaces(c, call.args[idx], out);
                 try collectArgSlices(c, call.args[idx], expr.type, out);
                 for (out.items[lent_start..]) |*lent| lent.lent_to = expr;
                 // A branch expression as the argument (`first(if (k == 0) &a else &b)`, N-336), for a local that keeps

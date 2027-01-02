@@ -1188,6 +1188,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/map_str_field_key_panic.cy");
     run.case("memory/map_str_key_branch.cy");
     run.case("memory/borrow_scope_global_ref_elem_error.cy");
+    run.case("memory/borrow_scope_global_ref_chain_error.cy");
     run.case("memory/borrow_scope_global_ref_field.cy");
     run.case("memory/map_str_key_branch_panic.cy");
     run.case("memory/slice_share_local_computed_index.cy");

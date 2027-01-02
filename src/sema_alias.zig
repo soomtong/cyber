@@ -8727,7 +8727,17 @@ fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unsl
     // one, `caseFactor`).
     var ranges: std.ArrayListUnmanaged([2]*ir.Expr) = .empty;
     defer ranges.deinit(c.alloc);
-    if (!try valueRanges(c, local, found.lentType(), node, &ranges, 0, false)) {
+    // A borrow that the types tell cannot point into such a list is left out. The keeps of the calls are then still
+    // checked by their chains, which see lists that the types do not (in a vector field, a map, behind `&Dyn[T]`), so
+    // the value marks every borrow instead.
+    var dropped = false;
+    const lent_t = found.lentType();
+    var ok = try valueRanges(c, local, lent_t, node, &ranges, 0, false, &dropped);
+    if (ok and dropped and (found.unjudged or lent_t == null or !typesSeeLists(c, lent_t.?, 0))) {
+        ranges.clearRetainingCapacity();
+        ok = try valueRanges(c, local, null, node, &ranges, 0, false, &dropped);
+    }
+    if (!ok) {
         const name = if (call.code == .call) call.cast(.call).func.name() else "the method";
         return c.reportErrorFmt("`{}` keeps what `{}` returns, which can point into a list inside an element of a list that it is lent, in a value whose borrows cannot be marked. Keep the borrow in a local of its own, or in a field or an option of one.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
     }
@@ -8760,12 +8770,16 @@ fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unsl
 /// list inside an element of a list in `lent_t` (`pointsIntoInner`). A borrow in a payload is read only for its case.
 /// False when such a borrow is where a mark cannot read it (the elements of a vector).
 fn valueRanges(c: *cy.Chunk, place: *ir.Expr, lent_t: ?*cy.Type, node: *ast.Node, out: *std.ArrayListUnmanaged([2]*ir.Expr),
-    depth: usize, in_case: bool) !bool {
+    depth: usize, in_case: bool, dropped: *bool) !bool {
     const t = place.type;
-    if (depth > 8) return lent_t != null and !pointsIntoInner(c, t, lent_t.?, 0);
+    if (depth > 8) return skipPart(c, t, lent_t, dropped);
     if (t.kind() == .borrow or t.kind() == .ex_borrow) {
         const child = t.getRefLikeChild() orelse return true;
-        if (child.size() == 0 or (lent_t != null and !pointeeInInner(c, lent_t.?, child, 0, false))) return true;
+        if (child.size() == 0) return true;
+        if (lent_t != null and !pointeeInInner(c, lent_t.?, child, 0, false)) {
+            dropped.* = true;
+            return true;
+        }
         const rec = if (in_case) try uncheckedPath(c, try clonePathHere(c, place, false)) else place;
         var addr = (try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(rec), c.sema.i64_t, node)).ir;
         var size = (try sema_lit.semaConst(c, child.size(), c.sema.i64_t, node)).ir;
@@ -8777,7 +8791,10 @@ fn valueRanges(c: *cy.Chunk, place: *ir.Expr, lent_t: ?*cy.Type, node: *ast.Node
         return true;
     }
     if (t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl)) {
-        if ((lent_t != null and !pointeeInInner(c, lent_t.?, t.sym().instance.?.params[0].asPtr(*cy.Type), 0, false))) return true;
+        if (lent_t != null and !pointeeInInner(c, lent_t.?, t.sym().instance.?.params[0].asPtr(*cy.Type), 0, false)) {
+            dropped.* = true;
+            return true;
+        }
         try out.append(c.alloc, try sliceBufferArgs(c, place, false, node));
         return true;
     }
@@ -8788,25 +8805,34 @@ fn valueRanges(c: *cy.Chunk, place: *ir.Expr, lent_t: ?*cy.Type, node: *ast.Node
             for (t.fields() orelse return true, 0..) |f, i| {
                 if (!f.type.info.borrow_only) continue;
                 const field = try c.ir.newExpr(.field, f.type, node, .{ .rec = place, .idx = @intCast(i) });
-                if (!try valueRanges(c, field, lent_t, node, out, depth + 1, in_case)) return false;
+                if (!try valueRanges(c, field, lent_t, node, out, depth + 1, in_case, dropped)) return false;
             }
             return true;
         },
         .option => {
             const option = t.cast(.option);
-            if (option.zero_union) return lent_t != null and !pointsIntoInner(c, t, lent_t.?, 0);
-            return valueRanges(c, try payloadPlace(c, place, option.child_t, 1, node), lent_t, node, out, depth + 1, true);
+            if (option.zero_union) return skipPart(c, t, lent_t, dropped);
+            return valueRanges(c, try payloadPlace(c, place, option.child_t, 1, node), lent_t, node, out, depth + 1, true, dropped);
         },
         .choice, .result => {
             for (t.cases().?) |case| {
                 if (!case.payload_t.info.borrow_only) continue;
                 const payload = try payloadPlace(c, place, case.payload_t, @intCast(case.val), node);
-                if (!try valueRanges(c, payload, lent_t, node, out, depth + 1, true)) return false;
+                if (!try valueRanges(c, payload, lent_t, node, out, depth + 1, true, dropped)) return false;
             }
             return true;
         },
-        else => return lent_t != null and !pointsIntoInner(c, t, lent_t.?, 0),
+        else => return skipPart(c, t, lent_t, dropped),
     }
+}
+
+/// For a part of a value that `valueRanges` cannot read: whether it can go without a mark, since it cannot point into
+/// a list inside an element of `lent_t`. A part that holds a borrow is noted in `dropped`.
+fn skipPart(c: *cy.Chunk, t: *cy.Type, lent_t: ?*cy.Type, dropped: *bool) bool {
+    const lent = lent_t orelse return false;
+    if (pointsIntoInner(c, t, lent, 0)) return false;
+    if (t.info.borrow_only) dropped.* = true;
+    return true;
 }
 
 /// What `scopeResultCalls` finds in a value: the calls whose results can point into a list inside an element of a list
@@ -8816,6 +8842,9 @@ const ScopeResults = struct {
     calls: std.ArrayListUnmanaged(*ir.Expr) = .empty,
     lent: std.ArrayListUnmanaged(?*cy.Type) = .empty,
     passed: std.ArrayListUnmanaged(*ast.Node) = .empty,
+    /// A call that it passed is lent a value whose inner lists the types do not all tell (`typesSeeLists`), so a
+    /// borrow that the types leave out can still point into one.
+    unjudged: bool = false,
 
     fn deinit(self: *ScopeResults, alloc: std.mem.Allocator) void {
         self.calls.deinit(alloc);
@@ -8854,10 +8883,14 @@ fn scopeResultCalls(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, dept
             const idx = call.func.sig.scope_param_idx;
             if (programScopeCall(c, e)) {
                 try out.passed.append(c.alloc, e.node);
-                if (idx >= call.numArgs) return;
-                if (lentType(c, call.args[idx])) |lent_t| {
-                    if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) try out.add(c, e, lent_t);
+                if (idx >= call.numArgs) {
+                    out.unjudged = true;
+                    return;
                 }
+                if (try lentType(c, call.args[idx])) |lent_t| {
+                    if (!typesSeeLists(c, lent_t, 0)) out.unjudged = true;
+                    if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) try out.add(c, e, lent_t);
+                } else out.unjudged = true;
                 return scopeResultCalls(c, call.args[idx], t, false, depth + 1, out);
             }
             // A builtin view of the result (`pick(o, 1)[1..]`, `row(o).span()`, `&pick(o, 1)[0]`).
@@ -8869,11 +8902,15 @@ fn scopeResultCalls(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, dept
             // A `scope` parameter besides the receiver (`d.first(o)`); a borrow that the receiver gives cannot be kept.
             const call = e.cast(.call_trait);
             try out.passed.append(c.alloc, e.node);
-            if (call.scope_idx == cy.NullU8 or call.scope_idx >= call.nargs) return;
-            const arg = call.args[call.scope_idx];
-            if (lentType(c, arg)) |lent_t| {
-                if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) try out.add(c, e, lent_t);
+            if (call.scope_idx == cy.NullU8 or call.scope_idx >= call.nargs) {
+                out.unjudged = true;
+                return;
             }
+            const arg = call.args[call.scope_idx];
+            if (try lentType(c, arg)) |lent_t| {
+                if (!typesSeeLists(c, lent_t, 0)) out.unjudged = true;
+                if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) try out.add(c, e, lent_t);
+            } else out.unjudged = true;
             return scopeResultCalls(c, arg, t, false, depth + 1, out);
         },
         .init => {
@@ -8905,11 +8942,71 @@ fn scopeResultCalls(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, dept
 
 /// The type of what the value `lent` that a `scope` call is lent reaches: the place of a borrow, the target of a borrow
 /// value, or the value itself.
-fn lentType(c: *cy.Chunk, lent: *ir.Expr) ?*cy.Type {
+fn lentType(c: *cy.Chunk, lent: *ir.Expr) !?*cy.Type {
     const arg = copiedFrom(c, lent);
-    if (arg.code == .address_of) return arg.cast(.address_of).expr.type;
+    if (arg.code == .address_of) {
+        // A place in an element of a list (`&hs.*[0]`, `&hs.*[0].h`) is lent with the lists in that element, which are
+        // inner lists: the whole list is taken as lent.
+        if (try elemListOf(c, arg.cast(.address_of).expr)) |list| return list.type;
+        return arg.cast(.address_of).expr.type;
+    }
     if (isBorrowType(arg.type)) return arg.type.getRefLikeChild();
     return arg.type;
+}
+
+/// Whether the types tell every list inside an element of a list in a value of type `t` (`holdsInnerList`,
+/// `pointeeInInner`): no part of it is behind a borrow, a reference or a trait object, or in a map.
+fn typesSeeLists(c: *cy.Chunk, t: *cy.Type, depth: usize) bool {
+    if (depth > 8) return false;
+    if (t.isInstanceOf(c.sema.slice_tmpl)) return typesSeeLists(c, t.sym().instance.?.params[0].asPtr(*cy.Type), depth + 1);
+    switch (t.kind()) {
+        .int, .float, .bool, .enum_t, .void => return true,
+        .struct_t => {
+            if (t.id() == bt.Str) return true;
+            if (t.isInstanceOf(c.sema.map_tmpl) or t.isInstanceOf(c.sema.hash_map_tmpl)) return false;
+            for (t.fields() orelse return false) |f| {
+                if (!typesSeeLists(c, f.type, depth + 1)) return false;
+            }
+            return true;
+        },
+        .vector => return typesSeeLists(c, t.cast(.vector).elem_t, depth + 1),
+        .partial_vector => return typesSeeLists(c, t.cast(.partial_vector).elem_t, depth + 1),
+        .option => return typesSeeLists(c, t.cast(.option).child_t, depth + 1),
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (!typesSeeLists(c, case.payload_t, depth + 1)) return false;
+            }
+            return true;
+        },
+        else => return false,
+    }
+}
+
+/// The list whose element the place `place` is, or is in (`hs.*` of `hs.*[0].h`), or null.
+fn elemListOf(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
+    var cur = place;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) return null;
+                const slice = (try sliceOfElem(c, inner.cast(.call))) orelse return null;
+                if (slice.type.kind() == .vector or slice.type.kind() == .partial_vector) {
+                    cur = slice;
+                    continue;
+                }
+                if (!slice.type.isInstanceOf(c.sema.slice_tmpl)) return null;
+                return slice;
+            },
+            else => return null,
+        }
+    }
+    return null;
 }
 
 /// Whether a borrow or a span in the type `t` of a local can point into the buffer of a list inside an element of a

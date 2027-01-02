@@ -340,7 +340,10 @@
 - 안쪽 리스트를 가리키는 `scope` 결과를 지역에 담지 않고 그 리스트를 해제할 수 있는 배타 빌림과 같이 넘기면(`usr(first(o), p)`)
   해제된 메모리를 읽었다(N-370). 이제 호출 동안 결과가 가리키는 곳을 표시해 'Cannot change ... while a call or a loop up
   the stack borrows `first(o)` ...' panic이 난다.
-- 매개변수를 본문에서 다시 묶고(`q = &o.*[1]`) `scope` 호출에 빌려 준 결과를 지역에 담으면, 빌림을 거친 해제 뒤 해제된 메모리를
+- 지역 빌림 뒤의 평범한 리스트를 가리키는 빌림(`q := &o.*[1]` 뒤 `&q.*[0]`, `head(q)`, `h := &hs.*[0]` 뒤 `vf(h)`)을 그 리스트를
+  풀 수 있는 `&&` 인자와 함께 넘기면 해제된 메모리를 읽었다(N-372). 이제 호출 동안 그 buffer를 표시해 'Cannot change ...
+  while a call or a loop up the stack borrows ...' panic이다.
+- 매개변수나 그 빌림 필드를 본문에서 다시 묶은 뒤(`q = &o.*[1]`, `b.q = &o.*[1]`) `scope` 호출에 빌려 준 결과를 지역에 담으면, 빌림을 거친 해제 뒤 해제된 메모리를
   읽었다(N-371). 이제 다시 묶은 매개변수는 지역 빌림처럼 표시해 'Cannot change `the elements of a list` while a local
   borrows ...' panic이다.
 - `return`이 지역 변수를 정리하는 동안 소멸자(`@deinit`)가 `suspend`하고 그 fiber를 cancel하면, 반환하던 값이 새었다

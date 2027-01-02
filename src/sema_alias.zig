@@ -1125,6 +1125,66 @@ fn addPlaceRanges(c: *cy.Chunk, b: *ArgBorrow, place: *ir.Expr, first_: bool) !v
     if (first_ and b.ranges.items.len == 0 and behindBorrow(place) and readsTwice(c, place)) {
         try addRange(c, b, .{ .target = place, .slice = null, .type = place.type, .first = true });
     }
+    // An element of a list of plain data behind a borrow that a local holds (`&q.*[0]` of `q := &o.*[1]`), which can be
+    // an inner list of a list that another argument changes (N-372). Its buffer is marked during the call.
+    if (first_ and !b.ex) {
+        if (try plainElemSlice(c, place)) |slice| {
+            try addRange(c, b, .{ .target = null, .slice = slice, .type = elemType(slice), .first = true });
+        }
+    }
+}
+
+/// The list of plain data whose element `place` is in (`q.*` of `q.*[0]`, `h.fs` of `h.fs[0]`), when its buffer can be
+/// released through a borrow (`plainListSlice`). A place in the elements of a list of managed values has ranges of its
+/// own (`nextSliceHop`).
+fn plainElemSlice(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
+    var cur = place;
+    var n: usize = 0;
+    while (n < 32) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) return null;
+                const slice = (try sliceOfElem(c, inner.cast(.call))) orelse return null;
+                if (!slice.type.isInstanceOf(c.sema.slice_tmpl) or isManagedSlice(c, slice.type)) return null;
+                return if (try plainListSlice(c, slice)) slice else null;
+            },
+            else => return null,
+        }
+    }
+    return null;
+}
+
+/// Adds the lists of plain data that the borrow `arg` of a `scope` call lends when a local holds it (`head(q)` of
+/// `q := &o.*[1]`, `vf(h)` of `h := &hs.*[0]` with `fs []float`), where the result of type `ret_t` can point (N-372).
+fn addPlainLentRanges(c: *cy.Chunk, b: *ArgBorrow, arg_: *ir.Expr, ret_t: *cy.Type) !void {
+    const arg = copiedFrom(c, arg_);
+    const target = if (arg.code == .address_of) arg.cast(.address_of).expr else blk: {
+        if (!isBorrowType(arg.type)) return;
+        const child = arg.type.getRefLikeChild() orelse return;
+        break :blk try c.ir.newExpr(.deref, child, arg.node, .{ .expr = arg });
+    };
+    if (!try behindBorrowLocal(c, target)) return;
+    const target_t = ret_t.getRefLikeChild() orelse ret_t;
+    try addPlainSlicesIn(c, b, target, target_t, 0);
+}
+
+fn addPlainSlicesIn(c: *cy.Chunk, b: *ArgBorrow, place: *ir.Expr, target_t: *cy.Type, depth: usize) !void {
+    if (depth > 4) return;
+    const t = place.type;
+    if (t.isInstanceOf(c.sema.slice_tmpl)) {
+        if (isManagedSlice(c, t) or !mayHold(c, elemType(place), target_t, 0)) return;
+        return addRange(c, b, .{ .target = null, .slice = place, .type = elemType(place), .first = true });
+    }
+    if (t.kind() != .struct_t or t.id() == bt.Str) return;
+    for (t.fields() orelse return, 0..) |f, i| {
+        if (f.type.kind() != .struct_t) continue;
+        const field = try c.ir.newExpr(.field, f.type, place.node, .{ .rec = place, .idx = @intCast(i) });
+        try addPlainSlicesIn(c, b, field, target_t, depth + 1);
+    }
 }
 
 /// Adds the ranges of what the result of the `scope` call `call` can borrow: the elements of the slices that its
@@ -1137,6 +1197,7 @@ fn addCallRanges(c: *cy.Chunk, b: *ArgBorrow, call: *ir.Expr, depth: usize) !voi
     for (places.items) |p| {
         if (p.elems) try addRange(c, b, .{ .target = null, .slice = p.place, .type = elemType(p.place), .first = true });
     }
+    if (!b.ex) try addPlainLentRanges(c, b, arg, call.type);
     var inner: ArgBorrows = .{};
     defer inner.deinit(c);
     try collectArgBorrows(c, &inner, arg, b.node, b.early, depth + 1);
@@ -9043,7 +9104,9 @@ fn isParamLocal(c: *cy.Chunk, expr: *ir.Expr) bool {
 }
 
 /// Whether the local `id` is a parameter that the body never rebinds (`p = &hs.*[0]`, `&&p`), so that it points to what
-/// the caller lent, which the caller checks. The whole body is looked at once, so a later assignment in a loop counts.
+/// the caller lent, which the caller checks. The whole body is looked at once, so a later assignment in a loop counts. A
+/// parameter that holds borrows in its value (`b B`, `v [2]&[]int`) must not have a part changed either (`b.q = &x`,
+/// `&&b.q`, `b.point(o)` of `&&B`).
 fn keptParam(c: *cy.Chunk, id: sema.LocalId) bool {
     const local = &c.varStack.items[id].inner.local;
     if (!local.isParam) return false;
@@ -9052,7 +9115,11 @@ fn keptParam(c: *cy.Chunk, id: sema.LocalId) bool {
         .yes => return false,
         .unknown => {},
     }
-    const rebound = cy.sema_move.replacesVar(c.varStack.items[id].name(), c.proc().node);
+    const name = c.varStack.items[id].name();
+    const decl_t = c.varStack.items[id].decl_t;
+    const node = c.proc().node;
+    const rebound = cy.sema_move.replacesVar(name, node) or
+        (!isBorrowType(decl_t) and decl_t.info.borrow_only and cy.sema_move.changesValue(.{ .name = name, .t = decl_t }, node));
     local.rebound = if (rebound) .yes else .no;
     return !rebound;
 }

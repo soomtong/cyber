@@ -4946,7 +4946,7 @@ pub const ReturnHold = enum {
 
 /// Destructs the locals of the function from `var_start` up for a `return` of a borrow, from the youngest down, and the marks
 /// `late` after all of them.
-pub fn destructBeforeMarks(c: *cy.Chunk, var_start: usize, late: []const sema.LocalId, node: *ast.Node) !void {
+pub fn destructBeforeMarks(c: *cy.Chunk, var_start: usize, late: []const sema.LocalId, node: *ast.Node, skip: ?sema.LocalId) !void {
     var done: std.ArrayListUnmanaged(sema.LocalId) = .empty;
     defer done.deinit(c.alloc);
     // Code after the `return` is on other paths, where the locals are alive.
@@ -4957,7 +4957,7 @@ pub fn destructBeforeMarks(c: *cy.Chunk, var_start: usize, late: []const sema.Lo
         var i = c.varStack.items.len;
         while (i > var_start) {
             i -= 1;
-            if (c.varStack.items[i].type != .local) continue;
+            if (c.varStack.items[i].type != .local or (skip != null and skip.? == i)) continue;
             const is_late = std.mem.indexOfScalar(sema.LocalId, late, @intCast(i)) != null;
             if (is_late != marks) continue;
             try cy.sema_local.semaDestructLocal(c, &c.varStack.items[i], node);

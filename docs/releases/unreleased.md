@@ -369,7 +369,7 @@
   읽었다(N-371). 이제 다시 묶은 매개변수는 지역 빌림처럼 표시해 'Cannot change `the elements of a list` while a local
   borrows ...' panic이다.
 - `return`이 지역 변수를 정리하는 동안 소멸자(`@deinit`)가 `suspend`하고 그 fiber를 cancel하면, 반환하던 값이 새었다
-  (N-65). 이제 cancel이 그 값도 풀어 준다. 빌림을 담은 값(`scope` 결과)을 반환할 때는 아직 샌다(N-373).
+  (N-65). 이제 cancel이 그 값도 풀어 준다. 빌림을 담은 값(`scope` 결과, `V{r: x, s: ...}`)도 같다(N-373).
 - 빌림을 잡은 클로저가 함수 포인터 지역 변수도 잡으면 그 사본의 상자가 새어 프로그램 끝에 'Memory leak: 1 heap object ...
   `funcptr_t` x1.' panic이 났다(N-83). 이제 클로저와 같이 풀린다.
 - 벡터 리터럴에 다른 타입의 원소를 넣으면(`[2]V`에 `{W{x: 1}, W{x: 1}}`) 'Internal error: the code generator does not cover

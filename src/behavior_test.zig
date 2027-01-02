@@ -2234,6 +2234,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_cancel_deinit_panic_vm.cy");
     run.case("concurrency/fiber_cancel_stack_grow.cy");
     run.case("concurrency/fiber_cancel_return_value.cy");
+    run.case("concurrency/fiber_cancel_return_scope_value.cy");
     run.case("concurrency/fiber_entry_stack_grow.cy");
     run.case("concurrency/fiber_stop_sites.cy");
     run.case("concurrency/scope.cy");

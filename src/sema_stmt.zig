@@ -1497,19 +1497,53 @@ fn semaReturnExpr2(c: *cy.Chunk, expr: sema.ExprResult, value_start: ?usize, nod
         c.block().endReachable = false;
         return;
     }
+    var late: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer late.deinit(c.alloc);
+    // A value that holds borrows too (`V{r: x, s: ...}` of a `scope` function, N-373). The marks of its borrows are
+    // made after it, and the locals are destructed before them (`holdReturn`).
+    if (value_start != null and c.proc().func != null and expr.type.isManaged() and destructsManaged(c, b)) {
+        const held = try sema_local.declareHiddenLocal(c, "_ret", expr.type, expr, node);
+        // The value itself is no local whose release can change the places (`holdReturn`).
+        c.varStack.items[held.id].type = .dead;
+        cy.sema_alias.holdReturn(c, expr.ir, b.varStart, value_start.?, &late) catch |err| {
+            c.varStack.items[held.id].type = .local;
+            return err;
+        };
+        c.varStack.items[held.id].type = .local;
+        {
+            const saved = c.cancel_pad_ret;
+            const saved_proc = c.cancel_pad_ret_proc;
+            c.cancel_pad_ret = held.id;
+            c.cancel_pad_ret_proc = c.semaProcs.items.len;
+            defer {
+                c.cancel_pad_ret = saved;
+                c.cancel_pad_ret_proc = saved_proc;
+            }
+            if (late.items.len > 0) {
+                // A pad destructs `_ret` with the other locals that are alive.
+                try cy.sema_alias.destructBeforeMarks(c, b.varStart, late.items, node, held.id);
+            } else {
+                try destructAllBut(c, b, held.id);
+            }
+        }
+        const read = try sema_expr.semaLocal(c, held.id, node);
+        c.varStack.items[held.id].type = .dead;
+        _ = try c.ir.pushStmt(.set_ret, node, .{ .right = read.ir });
+        _ = try c.ir.pushStmt(.ret, node, .{ .return_value = true });
+        c.block().endReachable = false;
+        return;
+    }
     _ = try c.ir.pushStmt(.set_ret, node, .{
         .right = expr.ir,
     });
 
-    var late: std.ArrayListUnmanaged(sema.LocalId) = .empty;
-    defer late.deinit(c.alloc);
     if (value_start) |start| {
         if (c.proc().func != null and expr.type.info.borrow_only) {
             try cy.sema_alias.holdReturn(c, expr.ir, b.varStart, start, &late);
         }
     }
     if (late.items.len > 0) {
-        try cy.sema_alias.destructBeforeMarks(c, b.varStart, late.items, node);
+        try cy.sema_alias.destructBeforeMarks(c, b.varStart, late.items, node, null);
     } else {
         try sema_local.semaDestructBlock2(c, b);
     }
@@ -1522,6 +1556,25 @@ fn semaReturnExpr2(c: *cy.Chunk, expr: sema.ExprResult, value_start: ?usize, nod
         .return_value = true,
     });
     c.block().endReachable = false;
+}
+
+/// Destructs the locals of `b` from the youngest down, except `held`. A pad of a destructor above `held` destructs it with
+/// the locals below, and one below it as the value of the `return` (`Chunk.cancel_pad_ret`).
+fn destructAllBut(c: *cy.Chunk, b: *sema.Block, held: sema.LocalId) !void {
+    const saved_end = c.cancel_pad_var_end;
+    const saved_proc = c.cancel_pad_var_proc;
+    defer {
+        c.cancel_pad_var_end = saved_end;
+        c.cancel_pad_var_proc = saved_proc;
+    }
+    var i: usize = c.varStack.items.len;
+    while (i > b.varStart) {
+        i -= 1;
+        if (i == held) continue;
+        c.cancel_pad_var_end = i;
+        c.cancel_pad_var_proc = c.semaProcs.items.len;
+        try sema_local.semaDestructLocal(c, &c.varStack.items[i], b.node);
+    }
 }
 
 /// Whether the function block `b` has a local whose destructor can run code of the program (`semaReturnExpr2`).

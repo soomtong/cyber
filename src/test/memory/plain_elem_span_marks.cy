@@ -1,0 +1,38 @@
+use t 'test'
+
+-- What the marks of a slice of plain data in an element of a list let through (N-239 review):
+-- - a write of an element through the span or the local borrow itself, since a write of plain data is not checked
+-- - the release of the buffer after the last use of the borrow
+-- - a release while the borrow points into another buffer of the same branch expression
+fn show(o &[][]int, p &&[]int, k int) -> int:
+    s := o.*[1].span()
+    s[0] = 7
+    n := s[0] + s[1]
+    q := &o.*[k + 1]
+    r := &q.*[1]
+    total := n + r.*
+    p.* = {}
+    return total
+
+fn pick(o &[][]int, p &&[]int, k int) -> int:
+    r := if (k == 0) &o.*[0][0] else &o.*[1][0]
+    p.* = {}
+    return r.*
+
+fn loops(o &[][]int, k int) -> int:
+    sum := 0
+    for o.*[k + 1].span() |x|:
+        sum += x
+    return sum
+
+xs := [][]int{{1, 5}, {2, 6}}
+ys := xs
+t.eq(show(&ys, &&xs[1], 0), 19)
+t.eq(xs[1].len(), 0)
+
+zs := [][]int{{1, 5}, {2, 6}}
+ws := zs
+t.eq(pick(&ws, &&zs[1], 0), 1)
+t.eq(loops(&ws, -1), 6)
+
+--cytest: pass

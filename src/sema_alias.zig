@@ -7901,6 +7901,11 @@ fn borrowedSlot(c: *cy.Chunk, slice: *ir.Expr, node: *ast.Node) !?[2]*ir.Expr {
 /// (`for rows[k - 1] |&r|`, `for firstl(&ys) |&it|`), so that the buffer is marked through the hidden local of the
 /// iterable instead (N-324).
 pub fn loopSliceUnmarked(c: *cy.Chunk, place: *ir.Expr) bool {
+    // A slice of plain data inside an element of a list (`for o.*[k - 1] |x|`, N-239).
+    if (!isManagedSlice(c, place.type)) {
+        const slice = (plainSliceUnder(c, place) catch return false) orelse return false;
+        return !slicePath(c, slice, null);
+    }
     if (!isManagedSlice(c, place.type) or !elemType(place).isManaged()) return false;
     return !slicePath(c, place, null);
 }
@@ -7910,10 +7915,12 @@ pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, by_value: bool, node: *ast.N
     // any other iterable too, which an element of an outer list owns (`for xs[0].ns |&v|`, N-334): the outer lists are
     // marked.
     if (!isManagedSlice(c, place.type) and !isMarkedSpan(c, place.type)) {
-        // A slice of plain data inside an element of a list (`for o.*[1] |&x|`): a borrow of the slice can release its
-        // buffer (`p.* = {}` of `p &&[]int`), which only `check_free` in `core.cy` checks (N-239).
-        if (place.type.isInstanceOf(c.sema.slice_tmpl) and (try sliceOfPlace(c, place)) != null and slicePath(c, place, null)) {
-            _ = try markSliceBuffer(c, place, false, false, false, node, null);
+        // A slice of plain data inside an element of a list, also under a span (`for o.*[1] |&x|`,
+        // `for o.*[1].span() |x|`): a borrow of the slice can release its buffer (`p.* = {}` of `p &&[]int`), which only
+        // `check_free` in `core.cy` checks (N-239). A path that cannot be read again is marked through the hidden local
+        // of the loop (`loopSliceUnmarked`).
+        if (try plainSliceUnder(c, place)) |slice| {
+            if (slicePath(c, slice, null)) _ = try markSliceBuffer(c, slice, false, false, false, node, null);
         }
         try markOuterSlices(c, place, node);
         return null;
@@ -8501,12 +8508,79 @@ fn plainSliceOfPlace(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
                     continue;
                 }
                 const slice = (try sliceOfElem(c, inner.cast(.call))) orelse return null;
-                if (!slice.type.isInstanceOf(c.sema.slice_tmpl) or isManagedSlice(c, slice.type)) return null;
-                if ((try sliceOfPlace(c, slice)) == null) return null;
+                // An element of a vector in the buffer (`o.*[1][0][1]` of `[][][2]int`) is in that buffer too.
+                if (slice.type.kind() == .vector or slice.type.kind() == .partial_vector) {
+                    cur = slice;
+                    continue;
+                }
+                if (!try plainListSlice(c, slice)) return null;
                 return slice;
             },
             else => return null,
         }
+    }
+    return null;
+}
+
+/// Whether `slice` is a slice of plain data whose buffer a borrow of it elsewhere can release (`plainSliceOfPlace`): one
+/// in the elements of a managed slice (`o.*[1]`), or one behind a borrow that a local of the function holds
+/// (`q.*` of `q := &o.*[1]`), which could point there. A parameter is left out: the caller that lends it and a borrow
+/// of the same slice in one call is checked (`docs/decisions/project_alias_exclusivity.md`, N-218).
+fn plainListSlice(c: *cy.Chunk, slice: *ir.Expr) !bool {
+    if (!slice.type.isInstanceOf(c.sema.slice_tmpl) or isManagedSlice(c, slice.type)) return false;
+    if ((try sliceOfPlace(c, slice)) != null) return true;
+    if (slice.code != .deref) return false;
+    const inner = slice.cast(.deref).expr;
+    if (inner.code != .local or !isBorrowType(inner.type)) return false;
+    // A pointer that a statement held in a hidden local points where its initializer does.
+    if (hiddenInit(c, inner)) |init| {
+        if (init.code == .address_of) return (try sliceOfPlace(c, init.cast(.address_of).expr)) != null;
+        return false;
+    }
+    const id = liveLocalOfIr(c, inner.cast(.local).id) orelse return false;
+    return !c.varStack.items[id].inner.local.isParam;
+}
+
+/// The slice of plain data under a span or a view that `place` is (`o.*[1]` of `o.*[1].span()`, `o.*[1][0..]`, also kept
+/// in a hidden local of a loop), when its buffer can be released through a borrow (`plainListSlice`, N-239).
+fn plainSliceUnder(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
+    var cur = place;
+    var n: usize = 0;
+    while (n < 16) : (n += 1) {
+        if (cur.code == .local) {
+            if (tempSrc(c, cur)) |src| {
+                cur = src;
+                continue;
+            }
+            const id = liveLocalOfIr(c, cur.cast(.local).id) orelse return null;
+            const local = c.varStack.items[id];
+            if (!local.inner.local.hidden) return null;
+            cur = local.inner.local.declIrStart.cast(.declare_local).init orelse return null;
+            continue;
+        }
+        if (cur.code == .lift) {
+            cur = cur.cast(.lift).child;
+            continue;
+        }
+        if (cur.code == .deref) {
+            // The target of the hidden local of a loop (`_iterable.*`), which reads the slice or the span again.
+            const inner = cur.cast(.deref).expr;
+            if (inner.code == .local) if (hiddenInit(c, inner)) |init| if (init.code == .address_of) {
+                if (cur.type.isInstanceOf(c.sema.slice_tmpl) or isMarkedSpan(c, cur.type) or cur.type.isInstanceOf(c.sema.span_tmpl)) {
+                    return if ((try plainSliceUnder(c, init.cast(.address_of).expr)) != null) cur else null;
+                }
+                return null;
+            };
+        }
+        if (cur.type.isInstanceOf(c.sema.slice_tmpl)) return if (try plainListSlice(c, cur)) cur else null;
+        if (cur.code != .call or definedByProgram(c, cur.cast(.call).func)) return null;
+        const call = cur.cast(.call);
+        if (call.func.sig.scope_param_idx != 0 or call.numArgs == 0) return null;
+        var recv = call.args[0];
+        if (recv.code == .address_of) {
+            recv = recv.cast(.address_of).expr;
+        } else if (!isBorrowType(recv.type)) return null;
+        cur = recv;
     }
     return null;
 }
@@ -8516,9 +8590,17 @@ fn plainSliceOfPlace(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
 /// the buffer checks the mark (`check_free` in `core.cy`), since a write of plain data is not checked (N-239).
 fn holdPlainElems(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, cur: *ir.Expr, writes: usize,
     hold_slot: ?sema.LocalId, unslotted: bool, group: *std.ArrayListUnmanaged(SlotRange), would_mark: *bool) !void {
-    const slice = (try plainSliceOfPlace(c, cur)) orelse return;
-    // The outer list is checked below, with its errors for a path that cannot be read again.
-    if (!slicePath(c, slice, writes) or !liveSlicePath(c, slice) or rootWritten(c, slice, writes)) return;
+    // A place in its elements, or the slice itself lent to a call that can return into them (`s := o.*[1].span()`,
+    // `first(&o.*[1])`).
+    const slice = (try plainSliceOfPlace(c, cur)) orelse
+        (if (place.lent_to != null and try plainListSlice(c, cur)) cur else null) orelse return;
+    const readable = slicePath(c, slice, null) and liveSlicePath(c, slice) and slicePath(c, slice, writes) and !rootWritten(c, slice, writes);
+    // A path that cannot be read again (`&o.*[k + 1][0]`, a branch, an index that the statement changes) is marked
+    // through the borrow that the local holds, which points into the buffer: the release checks the marks in it.
+    const target = if (readable or c.alias_mark_sink != null) null else keptTarget(c, p, place.place);
+    if (!readable and target == null) {
+        return c.reportErrorFmt("`{}` borrows into the elements of a list inside an element of another list, and the inner list cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Compute the index or the list in a statement before this one.", &.{v(placeText(c, place.node))}, place.node);
+    }
     const guarded = c.alias_mark_sink == null and condUsable(c, place.cond);
     if (unslotted) {
         would_mark.* = true;
@@ -8528,7 +8610,7 @@ fn holdPlainElems(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, cur: *ir.
         _ = try markSliceBuffer(c, slice, place.ex, true, true, place.node, null);
         return;
     }
-    var range = try sliceBufferArgs(c, slice, true, place.node);
+    var range = if (target) |t| try rangeArgs(c, t, place.node) else try sliceBufferArgs(c, slice, true, place.node);
     if (guarded) range = try guardRange(c, range, place.cond, hold_slot != null, place.node);
     if (hold_slot != null) {
         try group.append(c.alloc, .{ .range = range, .ex = place.ex, .node = place.node });
@@ -8538,6 +8620,19 @@ fn holdPlainElems(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, cur: *ir.
     _ = try markRange(c, range, place.ex, true, place.node, null);
     try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
     try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
+}
+
+/// The target of the borrow that the local of `p` holds (`r.*` of `r := &o.*[k][0]`), when the local is that borrow of
+/// `place` or of a place in it, which the mark of `holdPlainElems` can read instead of the path. Null for a local that
+/// holds the borrow inside another value (`W{p: &o.*[k][0]}`).
+fn keptTarget(c: *cy.Chunk, p: AliasPending, place: *ir.Expr) ?*ir.Expr {
+    if (p.target == cy.NullId) return null;
+    const t = c.varStack.items[p.target].decl_t;
+    if (t.kind() != .borrow and t.kind() != .ex_borrow) return null;
+    const child = t.getRefLikeChild() orelse return null;
+    if (child.size() == 0 or (child.id() != place.type.id() and !mayHold(c, place.type, child, 0))) return null;
+    const ref = c.ir.newExpr(.local, t, place.node, .{ .id = p.target_ir }) catch return null;
+    return c.ir.newExpr(.deref, child, place.node, .{ .expr = ref }) catch return null;
 }
 
 /// What to mark for the value `arg` that a `scope` call is lent (`&w`, `&arr`, `a` of `a &[2]C`, `self`), when the value
@@ -8699,7 +8794,11 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
             }
             const ex = expr.type.kind() == .ex_borrow;
             if ((try sliceOfPlace(c, place)) == null) {
-                if (vectorElemPlace(c, place) == null) return;
+                // An element of a slice of plain data behind a borrow local (`&q.*[0]` of `q := &o.*[1]`, N-239).
+                if (vectorElemPlace(c, place) == null) {
+                    if ((try plainSliceOfPlace(c, place)) == null) return;
+                    return out.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node, .slice = true });
+                }
                 return out.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node, .slice = true, .vec = true });
             }
             try out.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node, .slice = true });

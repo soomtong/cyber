@@ -437,7 +437,12 @@
 - 다른 리스트 원소 안의 평범한 리스트(`[][]int`의 안쪽)를 지역이나 루프가 빌리면(`r := &o.*[1][0]`, `for o.*[1] |x|`)
   바깥 버퍼만 표시해, 빌림을 거쳐 안쪽 버퍼를 해제하거나 옮기면(`p.* = {}`, `p.append(v)`) 해제된 메모리를 읽었다
   (N-239). 이제 안쪽 버퍼도 표시하고 그 해제 · 이동을 검사해 '... Cannot change `the elements of a list` while a local
-  borrows ...'로 panic한다. 평범한 원소의 쓰기는 검사하지 않고, 표시가 없을 때 해제 비용은 명령 하나다.
+  borrows ...'로 panic한다. 평범한 원소의 쓰기는 검사하지 않고, 표시가 없을 때 해제 비용은 명령 하나다. 안쪽 리스트의
+  span(`s := o.*[1].span()`, `for o.*[k + 1].span() |x|`), `scope` 함수가 돌려준 빌림(`first(&o.*[1])`), 안쪽 리스트를
+  빌린 지역을 거친 원소(`q := &o.*[1]; r := &q.*[0]`), 안쪽의 벡터 원소(`[][][2]int`)도 표시한다. 경로를 다시 읽을 수
+  없으면(`r := &o.*[k + 1][0]`) 지역이 가진 빌림으로 표시하고, 빌림이 다른 값 안에 있으면 '... borrows into the
+  elements of a list inside an element of another list, and the inner list cannot be found again after the statement,
+  ...' 오류다.
 - 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담을 때, 함수가 리스트 원소 안을 돌려주지 않아도
   (`c := cnt(gp)`, `cnt`는 `&t.n`을 돌려줌) `P`에 리스트의 리스트가 있으면 '... cannot be found again ...'로
   거부했다(N-352). 이제 본문 검사 뒤 함수 요약(`Func.scope`)을 보고, 원소 안을 돌려줄 수 있을 때만(다른 함수를 거쳐도)

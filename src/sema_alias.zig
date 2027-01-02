@@ -794,10 +794,12 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
         return true;
     }
     for (set.borrows.items) |*b| {
-        if (b.ex) continue;
+        // An exclusive borrow is compared with the others (`comparePair`), except what a `scope` call returns out of an
+        // inner list, whose list the types do not tell: its target is marked like that of a shared one.
+        if (b.ex and !b.scope_inner) continue;
         // The value of a branch is in its hidden local, which points to what the branch that ran gave: its target is
         // marked (N-372).
-        if (b.branch and b.scope_inner and exclusiveLeads(c, set.borrows.items, b.target_t)) {
+        if ((b.branch or b.mark_ptr) and b.scope_inner and exclusiveLeadsBut(c, set.borrows.items, b.target_t, b)) {
             if (b.ptr) |ptr| {
                 c.mark_unchecked = true;
                 defer c.mark_unchecked = false;
@@ -810,8 +812,8 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
         for (b.ranges.items) |*r| {
             const slice = r.slice orelse continue;
             // What a `scope` call returns can point into an inner list whose type the slice does not tell.
-            const inner = b.scope_inner and r.first and r.target != null and exclusiveLeads(c, set.borrows.items, b.target_t);
-            if (!inner and !exclusiveLeads(c, set.borrows.items, slice.type)) continue;
+            const inner = b.scope_inner and r.first and r.target != null and exclusiveLeadsBut(c, set.borrows.items, b.target_t, b);
+            if (!inner and (b.ex or !exclusiveLeads(c, set.borrows.items, slice.type))) continue;
             // A mark that starts before the code of an earlier argument would forbid changes that are allowed there.
             // A branch value is marked by its places (`markBranchArg`), except a list of plain data behind a borrow that
             // a local holds (`ArgRange.plain`). Any other borrow that needs a mark and cannot have it is refused (N-372).
@@ -847,9 +849,10 @@ fn reportUnmarkedPath(c: *cy.Chunk, b: *const ArgBorrow) anyerror {
 /// The shared borrow of `borrows` that `checkArgBorrows` would mark while the call runs (its last loop), or null.
 fn needsMarks(c: *cy.Chunk, borrows: []const ArgBorrow) ?*const ArgBorrow {
     for (borrows) |*b| {
+        // What a `scope` call returns out of an inner list is marked once the arguments are evaluated, also an
+        // exclusive borrow (`usrx(firstx(o), p)`, which another argument can free the same as a shared one).
+        if (b.scope_inner and exclusiveLeadsBut(c, borrows, b.target_t, b)) return b;
         if (b.ex) continue;
-        // What a `scope` call returns out of an inner list is marked once the arguments are evaluated.
-        if (b.scope_inner and exclusiveLeads(c, borrows, b.target_t)) return b;
         for (b.ranges.items) |r| {
             const slice = r.slice orelse continue;
             if (exclusiveLeads(c, borrows, slice.type)) return b;
@@ -945,6 +948,9 @@ const ArgBorrow = struct {
     /// whose list cannot be named as a place to mark (`addPlainSlicesIn`, N-372). The call is refused when an exclusive
     /// argument can lead to its target.
     unmarkable: bool = false,
+    /// A `scope_inner` borrow whose ranges do not name the place: its target is marked through `ptr`, as for a branch
+    /// value (`(if (c) W{r: first(o)} else ...).r`).
+    mark_ptr: bool = false,
 };
 
 /// The entries of `ir.Buffer.local_writes` and `borrow_roots` that expressions which run code of the program added. The
@@ -1064,7 +1070,11 @@ fn collectArgBorrows(c: *cy.Chunk, set: *ArgBorrows, expr: *ir.Expr, node: *ast.
         var b = ArgBorrow{ .ex = expr.type.kind() == .ex_borrow, .node = node, .target_t = expr.type.getRefLikeChild().?, .early = early };
         errdefer b.ranges.deinit(c.alloc);
         try walkBranchPlain(c, expr, .{ .arg = &b }, false, 0);
-        if (b.ranges.items.len == 0 and !b.unmarkable) {
+        // What a `scope` call of a branch returns, read out of the value (no pointer to mark it through: refused when
+        // it needs a mark, `reportUnmarked`).
+        b.scope_inner = try reachesInner(c, expr);
+        b.mark_ptr = b.scope_inner;
+        if (b.ranges.items.len == 0 and !b.unmarkable and !b.scope_inner) {
             b.ranges.deinit(c.alloc);
             return;
         }
@@ -1076,6 +1086,11 @@ fn collectArgBorrows(c: *cy.Chunk, set: *ArgBorrows, expr: *ir.Expr, node: *ast.
     errdefer b.ranges.deinit(c.alloc);
     try setPointer(c, &b, expr);
     try walkBranchPlain(c, expr, .{ .arg = &b }, false, 0);
+    // A borrow read out of the value of a branch whose branches are `scope` results (`(if (c) W{r: first(o)} ...).r`).
+    if (branchLocalUnder(c, expr) != null and try reachesInner(c, expr)) {
+        b.scope_inner = true;
+        b.mark_ptr = true;
+    }
     try set.add(c, &b);
     const target = try derefOf(c, expr, node);
     return collectHeldBorrows(c, set, target, node, b.ex, depth + 1);
@@ -1265,7 +1280,12 @@ fn walkBranchPlain(c: *cy.Chunk, expr: *ir.Expr, out: BranchPlainOut, in_branch:
         },
         .call => {
             const call = expr.cast(.call);
-            if (definedByProgram(c, call.func)) return;
+            if (definedByProgram(c, call.func)) {
+                // What a `scope` function returns can point where its arguments do (`id(if (c) &q.*[0] else ...)`).
+                if (scopeCalleeOf(c, expr) == null) return;
+                for (call.args[0..call.numArgs]) |a| try walkBranchPlain(c, a, out, in_branch, depth + 1);
+                return;
+            }
             // An option of the value (`?&int` of `&q.*[0]`) or an element read of a list.
             if (call.numArgs == 1 and call.args[0].type.info.borrow_only) {
                 try walkBranchPlain(c, call.args[0], out, in_branch, depth + 1);
@@ -1799,7 +1819,13 @@ fn inlineHolds(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, depth: usize) bool
 
 /// Whether the target of an exclusive borrow in `borrows` can lead to a slice of the type `slice_t`.
 fn exclusiveLeads(c: *cy.Chunk, borrows: []const ArgBorrow, slice_t: *cy.Type) bool {
-    for (borrows) |b| {
+    return exclusiveLeadsBut(c, borrows, slice_t, null);
+}
+
+/// `exclusiveLeads` without the borrow `self`, which is what is marked.
+fn exclusiveLeadsBut(c: *cy.Chunk, borrows: []const ArgBorrow, slice_t: *cy.Type, self: ?*const ArgBorrow) bool {
+    for (borrows) |*b| {
+        if (self != null and b == self.?) continue;
         if (b.ex and canFree(b.target_t) and mayLead(c, b.target_t, slice_t, 0)) return true;
     }
     return false;

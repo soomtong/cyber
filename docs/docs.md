@@ -1889,7 +1889,12 @@ memory of the control until the last use of the capture, as a borrow into the bu
 be read through a borrow (`switch e.*` of `e := &arr[0]`) or be a payload itself (`arr[0].!inner`, `arr[0].?`). A
 local that keeps a borrow of such an element of a vector, or into its payload (`e := &arr[0]`,
 `p := switch arr[0]: case .s |&x| => x`, `p := pay(&arr[0])`), marks the element until its last use, and a call that
-takes one (`g(&arr[0].!s, &arr)`) marks it while it runs. A reorder meanwhile panics, as for the elements of a list. A span
+takes one (`g(&arr[0].!s, &arr)`) marks it while it runs. A reorder meanwhile panics, as for the elements of a list.
+This holds for a vector behind a borrow parameter or a field of `self` too (`pay(&a[0])` of `a &[2]C`,
+`pay(&self.arr[0])`). An element at a computed index (`&arr[i].!s`) is marked through its whole vector. A later call of
+the same statement that could reorder the vector first is the error '... borrows into a case element of a vector. A
+later call or change in this statement could reorder the vector before the borrow is checked. ...'
+(`a, k := &arr[0], rev(sp)`). A span
 of the vector that reorders or replaces that element meanwhile (`sp.reverse()`, `arr.reverse()`, `rev(arr)` for a
 `[&]C` parameter) panics: 'Cannot change `the order of the elements` while a local borrows `arr[0]`, ...'.
 

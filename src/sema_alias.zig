@@ -8683,6 +8683,8 @@ fn behindBorrowLocal(c: *cy.Chunk, slice: *ir.Expr) !bool {
                 const inner = cur.cast(.deref).expr;
                 // An element of a vector on the way (`q.v[0]` of `v [2][]int`) is in the same memory as the vector.
                 if (vectorIndexRec(inner)) |vec| {
+                    // Through a borrow of the vector (`w[1]` of `w := &v`), the borrow is what a local holds.
+                    if (isBorrowType(vec.type)) break vec;
                     cur = vec;
                     continue;
                 }
@@ -8694,14 +8696,16 @@ fn behindBorrowLocal(c: *cy.Chunk, slice: *ir.Expr) !bool {
     return borrowFromLocal(c, inner);
 }
 
-/// The vector whose element the `@index_addr` call `expr` reads (`q.v` of `q.v[0]`), or null.
+/// The vector whose element the `@index_addr` call `expr` reads (`q.v` of `q.v[0]`), or the borrow of the vector that it
+/// reads through (`w` of `w[1]`, `w := &v`, N-372), or null.
 fn vectorIndexRec(expr: *ir.Expr) ?*ir.Expr {
     if (expr.code != .call) return null;
     const call = expr.cast(.call);
     if (call.numArgs != 2 or !std.mem.eql(u8, call.func.name(), "@index_addr")) return null;
     const rec = call.args[0];
-    const vec = if (rec.code == .address_of) rec.cast(.address_of).expr else return null;
-    if (vec.type.kind() != .vector and vec.type.kind() != .partial_vector) return null;
+    const vec = if (rec.code == .address_of) rec.cast(.address_of).expr else if (isBorrowType(rec.type)) rec else return null;
+    const vec_t = if (isBorrowType(vec.type)) vec.type.getRefLikeChild() orelse return null else vec.type;
+    if (vec_t.kind() != .vector and vec_t.kind() != .partial_vector) return null;
     return vec;
 }
 
@@ -8764,6 +8768,16 @@ fn collectBorrowLocalSlice(c: *cy.Chunk, arg_: *ir.Expr, call: *ir.Expr, out: *s
     try out.append(c.alloc, .{ .place = target, .ex = false, .node = call.node, .slice = true, .elems = isManagedSlice(c, child), .lent_to = call });
 }
 
+/// The slice of plain data that the borrow `b` points to (`q.*` of `q := &o.*[1]`, `v[1].*`), when its buffer can be
+/// released through a borrow (`plainListSlice`), or null.
+fn plainSliceBehind(c: *cy.Chunk, b: *ir.Expr) !?*ir.Expr {
+    if (!isBorrowType(b.type)) return null;
+    const child = b.type.getRefLikeChild() orelse return null;
+    if (!child.isInstanceOf(c.sema.slice_tmpl)) return null;
+    const slice = try c.ir.newExpr(.deref, child, b.node, .{ .expr = b });
+    return if (try plainListSlice(c, slice)) slice else null;
+}
+
 /// The slice of plain data under a span or a view that `place` is (`o.*[1]` of `o.*[1].span()`, `o.*[1][0..]`, also kept
 /// in a hidden local of a loop), when its buffer can be released through a borrow (`plainListSlice`, N-239).
 fn plainSliceUnder(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
@@ -8780,7 +8794,7 @@ fn plainSliceUnder(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
             if (branchLocal(c, cur) != null) return if (plainSpanLike(c, cur)) cur else null;
             const id = liveLocalOfIr(c, cur.cast(.local).id) orelse return null;
             const local = c.varStack.items[id];
-            if (!local.inner.local.hidden) return null;
+            if (!local.inner.local.hidden) return plainSliceBehind(c, cur);
             cur = local.inner.local.declIrStart.cast(.declare_local).init orelse return null;
             continue;
         }
@@ -8810,6 +8824,9 @@ fn plainSliceUnder(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
                 !elemType(try c.ir.newExpr(.deref, cur.type.getRefLikeChild().?, cur.node, .{ .expr = cur })).isManaged();
             return if (plainSpanLike(c, cur) or slice_ok) cur else null;
         }
+        // A borrow of a slice that the receiver is (`v[1]` of `for v[1].span() |x|`, `v := [2]&[]int{...}`, N-372): the
+        // slice behind it.
+        if (isBorrowType(cur.type)) return plainSliceBehind(c, cur);
         if (cur.code != .call) return null;
         const call = cur.cast(.call);
         if (call.func.sig.scope_param_idx != 0 or call.numArgs == 0) return null;
@@ -9684,6 +9701,8 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
         },
         .init_case => try collectSlicePlaces(c, expr.cast(.init_case).child, out),
         .lift => try collectSlicePlaces(c, expr.cast(.lift).child, out),
+        // A borrow upcast to a trait object (`var d &Dyn[Sh] = &q.*[0]`) points where the borrow does (N-372).
+        .trait => try collectSlicePlaces(c, expr.cast(.trait).ref, out),
         // A borrow read out of what a `scope` call returned (`pick(&rs)!`, `mk(&rs).p`).
         .field, .deref, .unwrap_nz, .case, .local => if (expr.type.info.borrow_only) {
             if (tempCallUnder(c, expr)) |call| try collectSlicePlaces(c, call, out);

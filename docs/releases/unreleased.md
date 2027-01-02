@@ -475,6 +475,8 @@
   지역에 담을 수 있다(N-343, `v := h.via()`, `idi(&g.g0().ns[0])`, `it0(g.fldl())`). 전에는 '... is lent a list inside
   an element that `g0` returns, which no call marks, ...' · '... can borrow into a list inside an element of a list or a
   vector that `two` is lent, which the call does not mark, ...' 오류였다.
+  가지 식의 값이 `scope` 결과를 담은 struct여도(`if (c) W{a: fa(o)} else W{a: fb(q)}`) 그 빌림을 표시한다(전에는 해제된
+  메모리를 읽었다).
 - 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담을 때, 함수가 리스트 원소 안을 돌려주지 않아도
   (`c := cnt(gp)`, `cnt`는 `&t.n`을 돌려줌) `P`에 리스트의 리스트가 있으면 '... cannot be found again ...'로
   거부했다(N-352). 이제 본문 검사 뒤 함수 요약(`Func.scope`)을 보고, 원소 안을 돌려줄 수 있을 때만(다른 함수를 거쳐도)

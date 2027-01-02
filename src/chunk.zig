@@ -265,6 +265,8 @@ pub const Chunk = struct {
     /// Where the entries of `alias_created` of the innermost statement being analyzed start. The entries before that
     /// belong to the statements around it (the head of an `if` whose body is being analyzed).
     alias_stmt_created: usize = 0,
+    /// The length of `Compiler.scope_keeps` at the start of the innermost statement being analyzed.
+    alias_stmt_keeps: usize = 0,
     /// Where the entries of `alias_global_created` of the innermost statement being analyzed start.
     alias_stmt_global_created: usize = 0,
     alias_stmt_local_writes: usize = 0,
@@ -308,6 +310,8 @@ pub const Chunk = struct {
     alias_keep_places: bool = false,
     /// The `scope` calls of a program function that branch values are (`sema_alias.BranchLocal.calls`).
     alias_branch_calls: std.ArrayList(*cy.ir.Expr) = .empty,
+    /// The branch values that hold a borrow, also those of an inner branch expression (`sema_alias.BranchLocal.values`).
+    alias_branch_values: std.ArrayList(*cy.ir.Expr) = .empty,
     /// The branch values of the `if` and `switch` expressions and `?else` · `!else` of the statement being analyzed that
     /// borrow into a list or a map that a global holds (`if (c) &G.xs[0] else ...`, `sema_borrow.borrowsIntoGlobalBuffer`).
     /// The branch expression, which reads its value out of a hidden local, takes these entries
@@ -723,6 +727,7 @@ pub const Chunk = struct {
         self.alias_branch_borrows.deinit(self.alloc);
         self.alias_branch_tags.deinit(self.alloc);
         self.alias_branch_calls.deinit(self.alloc);
+        self.alias_branch_values.deinit(self.alloc);
         self.alias_global_branch.deinit(self.alloc);
         self.alias_global_created.deinit(self.alloc);
         self.alias_loop_slices.deinit(self.alloc);

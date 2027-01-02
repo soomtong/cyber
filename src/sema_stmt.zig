@@ -379,6 +379,9 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_created = c.alias_stmt_created;
     c.alias_stmt_created = mark.created;
     defer c.alias_stmt_created = saved_created;
+    const saved_keeps = c.alias_stmt_keeps;
+    c.alias_stmt_keeps = c.compiler.scope_keeps.items.len;
+    defer c.alias_stmt_keeps = saved_keeps;
     const saved_scope_marks = c.alias_stmt_scope_marks;
     c.alias_stmt_scope_marks = mark.scope_marks;
     defer c.alias_stmt_scope_marks = saved_scope_marks;

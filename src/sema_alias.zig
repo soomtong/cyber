@@ -4418,7 +4418,7 @@ pub fn noteChainResult(c: *cy.Chunk, start: usize, vals_start: usize, res: *ir.E
     const n: u32 = @intCast(c.alias_created.items.len);
     try c.alias_branch_locals.append(c.alloc, .{ .res = res, .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
         .unheld = taken.unheld, .created = .{ @intCast(@min(start, n)), n }, .lists = null, .calls = taken.calls,
-        .borrows = taken.borrows, .end_calls = c.ir.code_call_count });
+        .values = taken.values, .borrows = taken.borrows, .end_calls = c.ir.code_call_count });
 }
 
 /// Records the value `res` of an `if` or `switch` expression or of `?else` · `!else`, which is read out of a hidden
@@ -4462,7 +4462,7 @@ pub fn noteBranchResult2(c: *cy.Chunk, start: usize, branch_start: usize, vals_s
     if (res.code == .local) {
         try c.alias_branch_locals.append(c.alloc, .{ .res = res, .id = res.cast(.local).id, .decl = declOfIrLocal(c, res),
             .unheld = taken.unheld, .created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) },
-            .lists = taken.lists, .span_ok = taken.span_ok, .calls = taken.calls, .borrows = taken.borrows, .end_calls = c.ir.code_call_count });
+            .lists = taken.lists, .span_ok = taken.span_ok, .calls = taken.calls, .values = taken.values, .borrows = taken.borrows, .end_calls = c.ir.code_call_count });
     }
     if (res.code == .local) {
         if (hiddenLocalVar(c, res)) |l| l.inner.local.branch_created = .{ @intCast(@min(branch_start, items.len)), @intCast(items.len) };
@@ -4750,6 +4750,9 @@ pub const BranchLocal = struct {
     /// The `scope` calls of a program function that the branch values are, also those of an inner branch expression,
     /// as a range of `Chunk.alias_branch_calls`. What a local keeps of the value it keeps of them (`noteScopeKeep`).
     calls: [2]u32 = .{ 0, 0 },
+    /// Every branch value, as a range of `Chunk.alias_branch_values`, for what a local keeps of them
+    /// (`scopeResultCalls`, `W{p: first(o)}` in a branch).
+    values: [2]u32 = .{ 0, 0 },
     /// The borrows of places that are not lists that the branch values are (`&c`), as a range of
     /// `Chunk.alias_branch_borrows`: a `scope` call that takes the value is lent the lists in them (N-357).
     borrows: [2]u32 = .{ 0, 0 },
@@ -5119,6 +5122,9 @@ const TakenBranches = struct {
     lists: ?[2]u32 = null,
     span_ok: bool = false,
     calls: [2]u32 = .{ 0, 0 },
+    /// Every branch value, as a range of `Chunk.alias_branch_values`, for what a local keeps of them
+    /// (`scopeResultCalls`, `W{p: first(o)}` in a branch).
+    values: [2]u32 = .{ 0, 0 },
     borrows: [2]u32 = .{ 0, 0 },
 };
 
@@ -5147,6 +5153,16 @@ fn takeBranchLists(c: *cy.Chunk, start: usize) !TakenBranches {
         }
     }
     res.calls = .{ first_call, @intCast(c.alias_branch_calls.items.len) };
+    const first_value: u32 = @intCast(c.alias_branch_values.items.len);
+    for (c.alias_branch_vals.items[i..]) |val| {
+        var e = val.expr;
+        while (e.code == .lift) e = e.cast(.lift).child;
+        if (branchLocal(c, e)) |inner| {
+            var k = inner.values[0];
+            while (k < inner.values[1]) : (k += 1) try c.alias_branch_values.append(c.alloc, c.alias_branch_values.items[k]);
+        } else try c.alias_branch_values.append(c.alloc, e);
+    }
+    res.values = .{ first_value, @intCast(c.alias_branch_values.items.len) };
     const first_borrow: u32 = @intCast(c.alias_branch_borrows.items.len);
     for (c.alias_branch_vals.items[i..]) |val| {
         var e = val.expr;
@@ -5770,6 +5786,7 @@ pub const StmtMark = struct {
     branch_vals: usize,
     branch_lists: usize,
     branch_calls: usize,
+    branch_values: usize,
     global_branch: usize,
     global_created: usize,
     local_writes: usize,
@@ -5795,6 +5812,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .branch_vals = c.alias_branch_vals.items.len,
         .branch_lists = c.alias_branch_lists.items.len,
         .branch_calls = c.alias_branch_calls.items.len,
+        .branch_values = c.alias_branch_values.items.len,
         .global_branch = c.alias_global_branch.items.len,
         .global_created = c.alias_global_created.items.len,
         .local_writes = c.ir.local_writes.items.len,
@@ -5817,6 +5835,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_branch_vals.items.len = @min(c.alias_branch_vals.items.len, m.branch_vals);
     c.alias_branch_lists.items.len = @min(c.alias_branch_lists.items.len, m.branch_lists);
     c.alias_branch_calls.items.len = @min(c.alias_branch_calls.items.len, m.branch_calls);
+    c.alias_branch_values.items.len = @min(c.alias_branch_values.items.len, m.branch_values);
     c.alias_global_branch.items.len = @min(c.alias_global_branch.items.len, m.global_branch);
     c.alias_global_created.items.len = @min(c.alias_global_created.items.len, m.global_created);
     c.ir.truncLocalWrites(m.local_writes);
@@ -8696,16 +8715,19 @@ fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unsl
     if (p.target == cy.NullId or c.alias_mark_sink != null) return;
     const t = c.varStack.items[p.target].decl_t;
     // Only a borrow of what such an inner list holds can point into its buffer (`&int` for `[][]int`, not `&[]It` for
-    // `[]It` of `It{ns []int}`), which `scopeResultCall` checks for each call it finds.
-    const found = scopeResultCall(c, p.init, t, false, 0) orelse return;
-    const call = found.call;
+    // `[]It` of `It{ns []int}`), which `scopeResultCalls` checks for each call it finds.
+    var found: ScopeResults = .{};
+    defer found.deinit(c.alloc);
+    try scopeResultCalls(c, p.init, t, false, 0, &found);
+    if (found.calls.items.len == 0) return;
+    const call = found.calls.items[0];
     const node = p.init.node;
     const local = try c.ir.newExpr(.local, t, node, .{ .id = p.target_ir });
     // The borrows and spans in the value, read out of the local (`r`, `w.p`, the payload of `?&int` only when it holds
     // one, `caseFactor`).
     var ranges: std.ArrayListUnmanaged([2]*ir.Expr) = .empty;
     defer ranges.deinit(c.alloc);
-    if (!try valueRanges(c, local, found.lent_t, node, &ranges, 0, false)) {
+    if (!try valueRanges(c, local, found.lentType(), node, &ranges, 0, false)) {
         const name = if (call.code == .call) call.cast(.call).func.name() else "the method";
         return c.reportErrorFmt("`{}` keeps what `{}` returns, which can point into a list inside an element of a list that it is lent, in a value whose borrows cannot be marked. Keep the borrow in a local of its own, or in a field or an option of one.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
     }
@@ -8714,14 +8736,13 @@ fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unsl
         would_mark.* = true;
         return;
     }
-    // The chain of the kept call needs no mark of its own for the lists inside what it returns (N-343).
-    // Every keep of a call in the value (`if (k == 0) kidsp(&w) else kidsp(&w)`): the marks read what the local holds.
+    // The chain of a call that the value comes from needs no mark of its own for the lists inside what it returns
+    // (N-343): the marks read what the local holds. Only the keeps of this statement, so not those of the same call
+    // in another instance of a template.
     const init_node = copiedFrom(c, p.init).node;
-    const lo = @min(init_node.pos(), node.pos());
-    const hi = @max(init_node.end(), node.end());
-    for (c.compiler.scope_keeps.items) |*k| {
+    for (c.compiler.scope_keeps.items[@min(c.alias_stmt_keeps, c.compiler.scope_keeps.items.len)..]) |*k| {
         if (k.chunk != c or k.arg) continue;
-        if (k.node == call.node or (k.node.src() == node.src() and k.node.pos() >= lo and k.node.end() <= hi)) k.value_marked = true;
+        if (k.node == init_node or k.node == node or std.mem.indexOfScalar(*ast.Node, found.passed.items, k.node) != null) k.value_marked = true;
     }
     for (ranges.items) |range| {
         if (hold_slot != null) {
@@ -8788,74 +8809,97 @@ fn valueRanges(c: *cy.Chunk, place: *ir.Expr, lent_t: ?*cy.Type, node: *ast.Node
     }
 }
 
-/// A call that `scopeResultCall` finds, and the type of what it is lent.
-/// `lent_t` is null past the depth, where every borrow of the value is marked.
-const ScopeResult = struct { call: *ir.Expr, lent_t: ?*cy.Type };
+/// What `scopeResultCalls` finds in a value: the calls whose results can point into a list inside an element of a list
+/// that they are lent, with the type of what each is lent (null past the depth, where every borrow of the value is
+/// marked), and every call that it passed on the way, whose keeps the marks of the value cover (`ScopeKeep.value_marked`).
+const ScopeResults = struct {
+    calls: std.ArrayListUnmanaged(*ir.Expr) = .empty,
+    lent: std.ArrayListUnmanaged(?*cy.Type) = .empty,
+    passed: std.ArrayListUnmanaged(*ast.Node) = .empty,
 
-/// A call of a `scope` function of the program, or of a method of a trait with a `scope` parameter, in the value `expr`
-/// whose result can point into a list inside an element of a list that it is lent, for a local of the type `t`
-/// (`holdScopeResult`), or null. Each call that the value can come from is checked (`W{a: f(&n), b: first(o)}`). A part
-/// of a value that holds no borrow is a copy (`W{i: xs0(o).*}`), unless `place` tells that a borrow of it is taken
+    fn deinit(self: *ScopeResults, alloc: std.mem.Allocator) void {
+        self.calls.deinit(alloc);
+        self.lent.deinit(alloc);
+        self.passed.deinit(alloc);
+    }
+
+    fn add(self: *ScopeResults, c: *cy.Chunk, call: *ir.Expr, lent_t: ?*cy.Type) !void {
+        try self.calls.append(c.alloc, call);
+        try self.lent.append(c.alloc, lent_t);
+    }
+
+    /// The one type that every call is lent, or null when they differ (the marks then take every borrow).
+    fn lentType(self: *const ScopeResults) ?*cy.Type {
+        const first = self.lent.items[0] orelse return null;
+        for (self.lent.items[1..]) |l| {
+            if (l != first) return null;
+        }
+        return first;
+    }
+};
+
+/// Adds to `out` the calls of `scope` functions of the program, and of methods of a trait with a `scope` parameter, in
+/// the value `expr` whose results can point into a list inside an element of a list that they are lent, for a local
+/// of the type `t` (`holdScopeResult`). Each call that the value can come from is checked (`W{a: f(&n), b: first(o)}`,
+/// both branches of `if`), and so are the calls in the arguments of one that it adds (`f(g(o))`). A part of a value
+/// that holds no borrow is a copy (`W{i: xs0(o).*}`), unless `place` tells that a borrow of it is taken
 /// (`&first(o).*`). Past the depth the value is taken as such a result.
-fn scopeResultCall(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, depth: usize) ?ScopeResult {
+fn scopeResultCalls(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, depth: usize, out: *ScopeResults) !void {
     const e = copiedFrom(c, expr);
-    if (!place and !e.type.info.borrow_only) return null;
-    if (depth > 12) return .{ .call = e, .lent_t = null };
+    if (!place and !e.type.info.borrow_only) return;
+    if (depth > 12) return out.add(c, e, null);
     switch (e.code) {
         .call => {
             const call = e.cast(.call);
             const idx = call.func.sig.scope_param_idx;
             if (programScopeCall(c, e)) {
-                if (idx >= call.numArgs) return null;
+                try out.passed.append(c.alloc, e.node);
+                if (idx >= call.numArgs) return;
                 if (lentType(c, call.args[idx])) |lent_t| {
-                    if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) return .{ .call = e, .lent_t = lent_t };
+                    if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) try out.add(c, e, lent_t);
                 }
-                return scopeResultCall(c, call.args[idx], t, false, depth + 1);
+                return scopeResultCalls(c, call.args[idx], t, false, depth + 1, out);
             }
             // A builtin view of the result (`pick(o, 1)[1..]`, `row(o).span()`, `&pick(o, 1)[0]`).
-            if (idx != cy.NullU8 and idx < call.numArgs) return scopeResultCall(c, call.args[idx], t, false, depth + 1);
+            if (idx != cy.NullU8 and idx < call.numArgs) return scopeResultCalls(c, call.args[idx], t, false, depth + 1, out);
             // An element of a span (`@index_addr` of `Span` gives a pointer).
-            if (call.numArgs == 2 and std.mem.eql(u8, call.func.name(), "@index_addr")) return scopeResultCall(c, call.args[0], t, false, depth + 1);
-            return null;
+            if (call.numArgs == 2 and std.mem.eql(u8, call.func.name(), "@index_addr")) return scopeResultCalls(c, call.args[0], t, false, depth + 1, out);
         },
         .call_trait => {
             // A `scope` parameter besides the receiver (`d.first(o)`); a borrow that the receiver gives cannot be kept.
             const call = e.cast(.call_trait);
-            if (call.scope_idx == cy.NullU8 or call.scope_idx >= call.nargs) return null;
+            try out.passed.append(c.alloc, e.node);
+            if (call.scope_idx == cy.NullU8 or call.scope_idx >= call.nargs) return;
             const arg = call.args[call.scope_idx];
             if (lentType(c, arg)) |lent_t| {
-                if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) return .{ .call = e, .lent_t = lent_t };
+                if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) try out.add(c, e, lent_t);
             }
-            return scopeResultCall(c, arg, t, false, depth + 1);
+            return scopeResultCalls(c, arg, t, false, depth + 1, out);
         },
         .init => {
             const init = e.cast(.init);
-            for (init.args[0..init.nargs]) |arg| {
-                if (scopeResultCall(c, arg, t, false, depth + 1)) |found| return found;
-            }
-            return null;
+            for (init.args[0..init.nargs]) |arg| try scopeResultCalls(c, arg, t, false, depth + 1, out);
         },
-        .init_case => return scopeResultCall(c, e.cast(.init_case).child, t, false, depth + 1),
-        .case => return scopeResultCall(c, e.cast(.case).child, t, false, depth + 1),
-        .lift => return scopeResultCall(c, e.cast(.lift).child, t, false, depth + 1),
-        .address_of => return scopeResultCall(c, e.cast(.address_of).expr, t, true, depth + 1),
+        .init_case => return scopeResultCalls(c, e.cast(.init_case).child, t, false, depth + 1, out),
+        .case => return scopeResultCalls(c, e.cast(.case).child, t, false, depth + 1, out),
+        .lift => return scopeResultCalls(c, e.cast(.lift).child, t, false, depth + 1, out),
+        .address_of => return scopeResultCalls(c, e.cast(.address_of).expr, t, true, depth + 1, out),
         // A place read through a borrow (`&first(o).*`, `first(o).*.p`): the borrow value.
-        .deref => return scopeResultCall(c, e.cast(.deref).expr, t, place, depth + 1),
-        .field => return scopeResultCall(c, e.cast(.field).rec, t, place, depth + 1),
-        .unwrap_nz => return scopeResultCall(c, e.cast(.unwrap_nz).option, t, place, depth + 1),
-        .unwrap_addr => return scopeResultCall(c, e.cast(.unwrap_addr).choice, t, true, depth + 1),
+        .deref => return scopeResultCalls(c, e.cast(.deref).expr, t, place, depth + 1, out),
+        .field => return scopeResultCalls(c, e.cast(.field).rec, t, place, depth + 1, out),
+        .unwrap_nz => return scopeResultCalls(c, e.cast(.unwrap_nz).option, t, place, depth + 1, out),
+        .unwrap_addr => return scopeResultCalls(c, e.cast(.unwrap_addr).choice, t, true, depth + 1, out),
         .local => {
-            if (tempSrc(c, e)) |src| return scopeResultCall(c, src, t, place, depth + 1);
-            // The `scope` calls that the branches of a branch expression give (`if (k == 0) first(o) else ...`).
+            if (tempSrc(c, e)) |src| return scopeResultCalls(c, src, t, place, depth + 1, out);
+            // The values that the branches of a branch expression give (`if (k == 0) first(o) else W{p: first(o)}`).
             if (branchLocal(c, e)) |bl| {
-                const calls = c.alias_branch_calls.items;
-                for (calls[@min(bl.calls[0], calls.len)..@min(bl.calls[1], calls.len)]) |bc| {
-                    if (scopeResultCall(c, bc, t, false, depth + 1)) |found| return found;
+                const vals = c.alias_branch_values.items;
+                for (vals[@min(bl.values[0], vals.len)..@min(bl.values[1], vals.len)]) |bv| {
+                    try scopeResultCalls(c, bv, t, place, depth + 1, out);
                 }
             }
-            return null;
         },
-        else => return null,
+        else => {},
     }
 }
 

@@ -729,18 +729,27 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
 
     var set: ArgBorrows = .{};
     defer set.deinit(c);
-    const outer = sema_move.lateCode(c, seqStart(seqs));
+    var outer = sema_move.lateCode(c, seqStart(seqs));
     try set.collect(c, args[0..n], nodes[0..n], seqs[0..n], skip, outer);
     if (!needsChecks(c, set.borrows.items)) return false;
     // The checks are statements before the call. They would move a later argument before an earlier one that cannot be
     // evaluated early (`link(first(&o), &&row, second(), &zs[0])`), so the call only gets the checks of `markCallArgs`.
-    if (sema_move.flushReorders(c)) return false;
+    if (sema_move.flushReorders(c)) {
+        // A borrow that the call must mark while it runs cannot be marked without the checks (N-372): refuse it.
+        if (needsMarks(c, set.borrows.items)) |b| {
+            return c.reportErrorFmt("`{}` can point into a list that another argument of the call can free. The mark that the call needs is a statement before it, which would run an argument before an earlier one that runs code. Evaluate the arguments that run code into locals before the call.", &.{v(placeText(c, b.node))}, b.node);
+        }
+        return false;
+    }
     if (c.ir.seq_pending > 0) {
         // The checks are statements before the call, so the arguments are evaluated first. Some are then read out of
         // hidden locals, and their paths cannot be changed any more (`ArgBorrow.early`).
         try sema_move.seqFlush(c);
         set.deinit(c);
         set = .{};
+        // The code of an outer call's earlier arguments runs now, before the checks (`eat2(first(o), usr2(first(o),
+        // p))`, N-372), unless an operand stays where it is.
+        outer = sema_move.lateCode(c, seqStart(seqs));
         try set.collect(c, args[0..n], nodes[0..n], seqs[0..n], skip, outer);
     }
     // The arguments are evaluated, and they hold the indexes that a later one changed (`sema_move.holdLateValues`). A
@@ -799,6 +808,20 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
         }
     }
     return true;
+}
+
+/// The shared borrow of `borrows` that `checkArgBorrows` would mark while the call runs (its last loop), or null.
+fn needsMarks(c: *cy.Chunk, borrows: []const ArgBorrow) ?*const ArgBorrow {
+    for (borrows) |*b| {
+        if (b.ex) continue;
+        // What a `scope` call returns out of an inner list is marked once the arguments are evaluated.
+        if (b.scope_inner and exclusiveLeads(c, borrows, b.target_t)) return b;
+        for (b.ranges.items) |r| {
+            const slice = r.slice orelse continue;
+            if (exclusiveLeads(c, borrows, slice.type)) return b;
+        }
+    }
+    return null;
 }
 
 /// Whether `checkArgBorrows` has a check or a mark to write for `borrows`.
@@ -1140,9 +1163,9 @@ fn addPlainList(c: *cy.Chunk, b: *ArgBorrow, slice: *ir.Expr) !void {
     try addRange(c, b, .{ .target = null, .slice = slice, .type = elemType(slice), .first = true });
 }
 
-/// The list of plain data whose element `place` is in (`q.*` of `q.*[0]`, `h.fs` of `h.fs[0]`), when its buffer can be
-/// released through a borrow (`plainListSlice`). A place in the elements of a list of managed values has ranges of its
-/// own (`nextSliceHop`).
+/// The list of plain data whose element `place` is in (`q.*` of `q.*[0]`, `h.fs` of `h.fs[0]`), when it is read through a
+/// borrow that a local holds (`behindBorrowLocal`). A list in the elements of a list has the ranges of that list
+/// (`nextSliceHop`).
 fn plainElemSlice(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
     var cur = place;
     var n: usize = 0;
@@ -1161,7 +1184,9 @@ fn plainElemSlice(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
                     continue;
                 }
                 if (!slice.type.isInstanceOf(c.sema.slice_tmpl) or isManagedSlice(c, slice.type)) return null;
-                return if (try plainListSlice(c, slice)) slice else null;
+                // A list in the elements of a list (`o.*[1]` of `&o.*[1][0]`) has the ranges of that list already.
+                if ((try sliceOfPlace(c, slice)) != null) return null;
+                return if (try behindBorrowLocal(c, slice)) slice else null;
             },
             else => return null,
         }
@@ -1192,7 +1217,13 @@ fn addPlainSlicesIn(c: *cy.Chunk, b: *ArgBorrow, place: *ir.Expr, target_t: *cy.
         if (isManagedSlice(c, t) or !mayHold(c, elemType(place), target_t, 0)) return;
         return addPlainList(c, b, place);
     }
-    if (!t.isManaged() or t.id() == bt.Str) return;
+    // A borrow in the value (`b.q` of `B{q &[]int}`) lends what it points to.
+    if (isBorrowType(t)) {
+        if (depth > 4) return;
+        const child = t.getRefLikeChild() orelse return;
+        return addPlainSlicesIn(c, b, try c.ir.newExpr(.deref, child, place.node, .{ .expr = place }), target_t, depth + 1);
+    }
+    if ((!t.isManaged() and !t.info.borrow_only) or t.id() == bt.Str) return;
     if (t.kind() != .struct_t or depth > 4) {
         return addRange(c, b, .{ .target = place, .slice = null, .type = t, .first = false });
     }
@@ -9149,11 +9180,17 @@ fn keptParam(c: *cy.Chunk, id: sema.LocalId) bool {
     }
     const name = c.varStack.items[id].name();
     const decl_t = c.varStack.items[id].decl_t;
-    // The value that a part change can rebind: the parameter's own, or the target of a `&&B` (`b.q = &x`).
-    const val_t = if (isBorrowType(decl_t)) (if (decl_t.kind() == .ex_borrow) decl_t.getRefLikeChild() else null) else decl_t;
     const node = c.proc().node;
+    // The target of a `&&B` whose `B` holds borrows can be rebound by any code that gets the borrow (`setq(b, &x)`,
+    // `bb := b; bb.q = &x`): it is never taken as what the caller lent.
+    if (decl_t.kind() == .ex_borrow) {
+        if ((decl_t.getRefLikeChild() orelse decl_t).info.borrow_only) {
+            local.rebound = .yes;
+            return false;
+        }
+    }
     const rebound = cy.sema_move.replacesVar(name, node) or
-        (if (val_t) |vt| vt.info.borrow_only and cy.sema_move.changesValue(.{ .name = name, .t = vt }, node) else false);
+        (!isBorrowType(decl_t) and decl_t.info.borrow_only and cy.sema_move.changesValue(.{ .name = name, .t = decl_t }, node));
     local.rebound = if (rebound) .yes else .no;
     return !rebound;
 }

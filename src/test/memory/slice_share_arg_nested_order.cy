@@ -55,10 +55,12 @@ fn main():
     k = 0
     eat(&zs[idx[k]], turn(&zs[0], &&lists[0], &&k))
 
-    -- The checks do not move `count()` before `grow(...)`.
+    -- The checks do not move `count()` before `grow(...)`. A borrow into a list there would need a mark, which the call
+    -- cannot have (`slice_share_arg_late_mark_error.cy`).
     n = {0}
     row := []It{}
-    link(grow(&other), &&row, count(), &zs[0])
+    other2 := It{s: 'x'}
+    link(grow(&other), &&row, count(), &other2)
     join(grow(&other), count(), L{p: &&zs[0]})
     print(zs[0].s)
 

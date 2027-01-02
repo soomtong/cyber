@@ -2329,6 +2329,17 @@ borrow points to. This check is by element, so `show(&ys[0][0], &&xs[1])` is all
 index calls a function (`&ys[f()][0]`), when an `if` expression selects the borrow, or when an earlier argument runs
 code that could change the list.
 
+A borrow into a list of plain data that a local borrow reaches (`q := &o.*[1]`, then `usr(&q.*[0], p)` or
+`usr(head(q), p)`) is marked the same way while the call runs. So is what a `scope` call returns out of an inner list
+(`usr(first(o), p)`). The mark is a statement before the call. When a later argument runs code that must stay after
+an earlier one (`usr(first(o), p, g())`), that statement would change the order, and the call is the compile error
+'`first(o)` can point into a list that another argument of the call can free. ...'. Evaluate the later arguments
+first:
+```cy
+n := g()
+usr(first(o), p, n)
+```
+
 When the `&&` borrow is of a value that holds the list (`db.put(&rows[i], i + 1)` of `rows := db.rows`), the element is
 held while the call runs. The function can write another element (`self.rows[i + 1] = v`). Writing the same element or
 another element of the same inner list (`self.grid[0][1] = v` while `grid[0][0]` is held), or borrowing the whole list

@@ -350,7 +350,9 @@
   리스트로 돌려주는 호출(`vf(h)`의 `&h.fs.?[0]`)은 그 리스트의 자리를 다른 인자와 비교해 'Cannot pass an exclusive borrow of
   ... together with a borrow of ...' panic이다. 지역 빌림 뒤 place를 trait 객체로 올린 지역(`var d &Dyn[Sh] = &q.*[0]`), 빌림
   벡터의 빌림을 거친 span(`w := &v` 뒤 `w[1].span()`), 지역 빌림이나 빌림 벡터 원소의 span 루프(`for q.span() |x|`,
-  `for v[1].span() |x|`)도 표시한다.
+  `for v[1].span() |x|`)도 표시한다. 바깥 호출의 앞 인자가 코드를 실행할 때(`eat2(first(o), usr2(first(o), p))`)도
+  표시한다. 뒤 인자가 코드를 실행해 표시하면 순서가 바뀌는 호출(`usr5(first(o), p, g())`)은 '`first(o)` can point into a
+  list that another argument of the call can free. ...' 오류다(깨지는 변경, 전에는 해제된 메모리를 읽었다).
 - 매개변수나 그 빌림 필드를 본문에서 다시 묶은 뒤(`q = &o.*[1]`, `b.q = &o.*[1]`) `scope` 호출에 빌려 준 결과를 지역에 담으면, 빌림을 거친 해제 뒤 해제된 메모리를
   읽었다(N-371). 이제 다시 묶은 매개변수는 지역 빌림처럼 표시해 'Cannot change `the elements of a list` while a local
   borrows ...' panic이다.

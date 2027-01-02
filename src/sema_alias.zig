@@ -4487,6 +4487,9 @@ pub const AliasPending = struct {
     /// type. The callee can have stored behind it a borrow into what `init` borrows (`dst.p = &xs[0].ns[0]` of
     /// `fn stp(dst &&Bp, scope xs &[]It)`), so the lists in it are marked as for a `scope` call (`collectArgSlices`).
     lend_t: ?*cy.Type = null,
+    /// `init` is the arguments of `s.start` in a `scope` block, and `target` a hidden local that stands for the fiber
+    /// (`keepFiberBorrows`).
+    fiber: bool = false,
 };
 
 /// A borrow of a place behind a reference, or with `slice` of a place in the elements of a managed slice, that the
@@ -6104,6 +6107,54 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_kept_temps.items.len = @min(c.alias_kept_temps.items.len, m.kept_temps);
 }
 
+/// Records that a fiber of a `scope` block keeps the borrows of the arguments `lit` of `s.start` until the block ends.
+/// A local that kept them would mark the places that the checks cannot follow otherwise: a place in the elements of a
+/// list (`&ys[1]`, which a copy of the list `xs := ys` can replace), in a list of plain data behind a borrow
+/// (`&q.*[0]`), or behind a reference. A mark that lasts past the body does not exist, so such a borrow is refused when
+/// the statement ends (`checkFiberHolds`, N-374). The local of the block `scope_local` stands for the fibers: the marks
+/// would be made as for a local of the body, with no `_hold` local (`holdSliceBuffers`).
+pub fn keepFiberBorrows(c: *cy.Chunk, scope_local: sema.LocalId, lit: *ir.Expr) !void {
+    try c.alias_pending.append(c.alloc, .{
+        .target = scope_local, .owner = cy.NullId, .init = lit, .proc = c.semaProcs.items.len,
+        .target_ir = c.varStack.items[scope_local].inner.local.id, .fiber = true,
+    });
+}
+
+fn reportFiberBorrow(c: *cy.Chunk, node: *ast.Node) anyerror {
+    return c.reportErrorFmt("A fiber of the `scope` block cannot borrow `{}`: the place is in the elements of a list or behind a reference, and it is not checked while the fibers run. Give the fiber what holds the place (`&xs`) and an index instead.", &.{v(placeText(c, node))}, node);
+}
+
+/// Refuses the borrows of the arguments of a fiber (`keepFiberBorrows`) when keeping them made a mark from the local
+/// `first` on, or when they come from a local whose borrow a mark checks.
+fn checkFiberHolds(c: *cy.Chunk, p: AliasPending, first: usize) !void {
+    var node: ?*ast.Node = null;
+    var id = first;
+    while (id < c.varStack.items.len) : (id += 1) {
+        const local = c.varStack.items[id];
+        if (local.type != .local) continue;
+        node = local.inner.local.declIrStart.node;
+        break;
+    }
+    if (node == null) {
+        var srcs: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+        defer srcs.deinit(c.alloc);
+        try sourceLocals(c, p.init, &srcs);
+        for (srcs.items) |src| {
+            if (src == p.target) continue;
+            if (holdsMark(c, src) or for (c.alias_slice_marks.items) |e| {
+                if (e.holder == src) break true;
+            } else false or for (c.alias_hold_slots.items) |e| {
+                if (e.target == src) break true;
+            } else false) {
+                const name = c.varStack.items[src].name();
+                return c.reportErrorFmt("A fiber of the `scope` block cannot take the borrow that `{}` holds: a mark checks it for `{}`, which can end before the fibers are done. Give the fiber what holds the place (`&xs`) and an index instead.", &.{ v(name), v(name) }, p.init.node);
+            }
+        }
+        return;
+    }
+    return reportFiberBorrow(c, node.?);
+}
+
 /// Records that the statement keeps the borrow `init` of `owner` in the local `target`.
 pub fn keepLocalBorrow(c: *cy.Chunk, target: sema.LocalId, owner: sema.LocalId, init: *ir.Expr) !void {
     try c.alias_pending.append(c.alloc, .{
@@ -6310,6 +6361,7 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
         if (p.target >= c.varStack.items.len) continue;
         var firsts: std.ArrayListUnmanaged(sema.LocalId) = .empty;
         defer firsts.deinit(c.alloc);
+        const fiber_first = c.varStack.items.len;
         var places = try keptPlaces(c, p, created, global_created);
         defer places.deinit(c.alloc);
         places: for (places.items) |place| {
@@ -6336,6 +6388,7 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
         }
         try checkHoldOutlives(c, p, firsts.items);
         try holdSliceBuffers(c, p, created, writes);
+        if (p.fiber) try checkFiberHolds(c, p, fiber_first);
     }
 }
 
@@ -7176,6 +7229,7 @@ fn blockOf(c: *cy.Chunk, id: sema.LocalId) usize {
 /// Reports an error when a local of an outer block would keep a borrow whose mark lives in this block, which ends first
 /// (`if c: r = &a.*[1]`).
 fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) !void {
+    if (p.fiber) return;
     // A value read through a borrow (`last = r.*`) holds no borrow.
     if (!isBorrowType(p.init.type) and !p.init.type.info.borrow_only and
         (p.init.type.kind() != .pointer or p.init.type.isRefPointer())) return;
@@ -8647,7 +8701,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         }
     }
     // A local of an outer block keeps the marks in its `_hold` local.
-    const hold_slot = if (c.alias_mark_sink == null) holdSlotOf(c, p.target) else null;
+    const hold_slot = if (c.alias_mark_sink == null and !p.fiber) holdSlotOf(c, p.target) else null;
     var group: std.ArrayListUnmanaged(SlotRange) = .empty;
     defer group.deinit(c.alloc);
     var dups: std.ArrayListUnmanaged(sema.LocalId) = .empty;
@@ -8658,7 +8712,7 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     }
     // A local of an outer block without a `_hold` local (`laterBlockNames` saw no assignment) cannot keep marks past
     // this block. Marking in the block would end them too early, so the statement is an error.
-    const unslotted = hold_slot == null and c.alias_mark_sink == null and blockOf(c, p.target) < c.semaBlocks.items.len - 1;
+    const unslotted = !p.fiber and hold_slot == null and c.alias_mark_sink == null and blockOf(c, p.target) < c.semaBlocks.items.len - 1;
     var would_mark = false;
     // The slices marked for the borrow. The places of two branches can be in the same list (`ys` of
     // `if (c) &&ys[0][0] else &&ys[1][0]`), and a second exclusive mark of it would conflict with the first.
@@ -8784,6 +8838,8 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         }
     }
     if (c.alias_return != .plain) try holdScopeResult(c, p, hold_slot, unslotted, &group, &would_mark);
+    // The marks of a fiber are refused after this (`checkFiberHolds`), also those that it would copy.
+    if (p.fiber) return;
     if (hold_slot) |slot| {
         try pushHoldGroup(c, slot, p.owner, p.target, group.items, dups.items, p.init.node);
     } else if (blockOf(c, p.target) == c.semaBlocks.items.len - 1 and dups.items.len > 0) {
@@ -9641,6 +9697,7 @@ fn holdPlainElems(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, cur: *ir.
     // through the borrow that the local holds, which points into the buffer: the release checks the marks in it.
     const target = if (readable or c.alias_mark_sink != null) null else keptTarget(c, p, place.place);
     if (!readable and target == null) {
+        if (p.fiber) return reportFiberBorrow(c, place.node);
         return c.reportErrorFmt("`{}` borrows into the elements of a list inside an element of another list, and the inner list cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Compute the index or the list in a statement before this one.", &.{v(placeText(c, place.node))}, place.node);
     }
     const guarded = c.alias_mark_sink == null and condUsable(c, place.cond);

@@ -412,6 +412,8 @@ pub const Chunk = struct {
     /// `semaTupleInit` records the borrows of that literal in `scope_start_borrows`. See `sema_stmt.semaScopeStart`.
     scope_start_call: ?*cy.ast.Node = null,
     scope_start_lit: ?*cy.ast.Node = null,
+    /// The IR of the literal `scope_start_lit` once it is analyzed (`sema_alias.keepFiberBorrows`).
+    scope_start_lit_ir: ?*cy.ir.Expr = null,
     scope_start_borrows: std.ArrayList(cy.sema_stmt.ScopeBorrow) = .empty,
     /// The `scope` blocks whose body is being analyzed, outermost first. `return`, `break` and `continue`
     /// join the blocks they leave (`sema_stmt.semaScopeExitJoin`).

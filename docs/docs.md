@@ -8292,6 +8292,17 @@ The rules follow from the lifetime of the fibers:
 
 * The borrowed value is declared before the block. A value that is declared in the body is gone before the fibers are done: 'A fiber of the `scope` block cannot borrow `inner`, which is declared inside the block and is gone before the fibers are done. Declare it before the block.'
 * The borrow lasts until the end of the block, like a borrow that a local of the block holds. While a fiber holds `&a`, the body cannot resize `a`. An exclusive borrow `&&a` is given to one fiber only.
+* A fiber borrows a value itself or a field of it, not a place in the elements of a list or behind a reference. A copy of a list shares its elements (`ys := xs`), so another fiber or the body could free an element through the copy, and no check covers the fibers while they run: 'A fiber of the `scope` block cannot borrow `ys[1]`: the place is in the elements of a list or behind a reference, ...'. Give the fiber the list and an index:
+```cy
+fn show(rows &[][]int, k int):
+    suspend
+    print(rows.*[k][0])
+
+fn run() -> !void:
+    rows := [][]int{{1, 2}, {3, 4}}
+    scope |s|:
+        s.start(show, {&rows, 1})      -- not {&rows[1]}
+```
 * The arguments are written as a literal at the call: `s.start(func, {&a, 1})`.
 * Only the name of a `scope` block takes borrows. `start` on any other `Scope`, including a `&Scope` that is passed to a function, and `fiber f(&a)` are compile errors: 'Cannot borrow a stack value across fibers. ...'
 

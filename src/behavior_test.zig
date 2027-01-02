@@ -2243,6 +2243,10 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/scope_block_borrow.cy");
     run.case("concurrency/scope_block_borrow_cancel.cy");
     run.case("concurrency/scope_block_borrow_inner_error.cy");
+    run.case("concurrency/scope_fiber_list_elem_error.cy");
+    run.case("concurrency/scope_fiber_param_elem_error.cy");
+    run.case("concurrency/scope_fiber_ref_place_error.cy");
+    run.case("concurrency/scope_fiber_kept_borrow_error.cy");
     run.case("concurrency/scope_block_borrow_exclusive_error.cy");
     run.case("concurrency/scope_start_borrow_error.cy");
     run.case("concurrency/scope_reentry_panic.cy");

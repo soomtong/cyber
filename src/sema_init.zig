@@ -61,6 +61,7 @@ pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Fie
     const init = try c.ir.newExpr(.init, type_, @ptrCast(lit), .{
         .nargs = @as(u32, @intCast(fields.len)), .args = args.ptr,
     });
+    if (c.scope_start_lit == @as(*ast.Node, @ptrCast(lit))) c.scope_start_lit_ir = init;
     var res = sema.ExprResult.initOwned(init);
     res.data.value.parent_local = owner;
     return res;

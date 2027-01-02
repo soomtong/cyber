@@ -2659,16 +2659,23 @@ pub fn semaScopeStart(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, ca
 
     const prev_call = c.scope_start_call;
     const prev_lit = c.scope_start_lit;
+    const prev_lit_ir = c.scope_start_lit_ir;
     const start = c.scope_start_borrows.items.len;
     c.scope_start_call = node;
     c.scope_start_lit = lit;
+    c.scope_start_lit_ir = null;
     defer {
         c.scope_start_call = prev_call;
         c.scope_start_lit = prev_lit;
+        c.scope_start_lit_ir = prev_lit_ir;
         c.scope_start_borrows.items.len = start;
     }
     const res = try c.semaCallFuncSymRec(c.sema.scope_start_sym, rec, rec_res, args, false, node);
     try addScopeFiber(c, scope_local.?, res, node);
+    // A borrow that a local would keep only with a runtime mark cannot be given to a fiber (N-374).
+    if (c.scope_start_borrows.items.len > start) {
+        if (c.scope_start_lit_ir) |lit_ir| try cy.sema_alias.keepFiberBorrows(c, scope_local.?, lit_ir);
+    }
 
     for (c.scope_start_borrows.items[start..]) |borrow| {
         const owner_id = borrow.owner orelse continue;

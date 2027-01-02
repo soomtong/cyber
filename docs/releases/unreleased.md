@@ -74,6 +74,11 @@
 
 ## 동시성
 
+- `scope` 블록의 fiber는 리스트 원소나 참조 뒤 자리를 빌리지 못한다(`s.start(kept, {&ys[1]})`, N-374). 리스트의 복사본
+  (`ys := xs`)이 원소를 같이 쓰므로, 다른 fiber(`s.start(free, {&&xs[1]})`)나 본문이 그 원소를 풀 수 있었고, fiber가 도는
+  동안은 아무 검사도 없어 해제된 메모리를 읽었다. 이제 'A fiber of the `scope` block cannot borrow `ys[1]`: the place is in
+  the elements of a list or behind a reference, ...' 컴파일 오류다(깨지는 변경). 리스트와 색인을 넘긴다(`{&rows, 1}`).
+  표시를 쥔 지역의 빌림(`r := &ys[1]`, `{r}`)도 같은 이유로 거부한다.
 - `Array[T]`와 `Heap[T]`를 `spawn`의 인자 · 결과로 보낸다. 원소를 받는 스레드의 힙에 복사하고, `Heap`은 순서를 그대로
   둔다. 둘 다 `NoCopy`라 인자는 `move`로 넘긴다.
 - 보낼 수 없는 원소를 담은 `Array` · `Heap` · `Map`(`Array[^Node]`, `Map[str, ^Node]`)은 `spawn`에서 바로 'Expected

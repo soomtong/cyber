@@ -445,7 +445,9 @@
   빌린 지역(`e := &arr[0]`)이 살아 있는 동안의 `arr.reverse()`도 panic한다. 빌림 매개변수 · `self` 필드 뒤의 벡터도
   같고(`pay(&a[0])`, `pay(&self.arr[0])`), 계산한 인덱스의 원소(`&arr[i].!s`)는 벡터 전체를 표시한다. 같은 문장의 뒤
   호출이 먼저 재배열할 수 있으면(`a, k := &arr[0], rev(sp)`) '... borrows into a case element of a vector. A later
-  call or change in this statement could reorder the vector before the borrow is checked. ...' 오류다.
+  call or change in this statement could reorder the vector before the borrow is checked. ...' 오류다. 벡터를 가진 값을
+  빌려 준 `scope` 함수의 결과(`p := fst(&arr)`, `p := w.first()`, `g(fst(&arr), &arr)`)와 필드 · 빌림의 빌림을 거친
+  벡터(`q.a[0]`, `b.*[i]`)도 표시한다(N-367). 함수가 원소의 span을 돌려주면 표시하지 않는다.
 - `scope` 호출이 인자의 맵 값 안 리스트 원소를 빌려 주면(`fn (scope &T) fst() -> scope &int: return
   &self.m['a'][0][1]`) 그 원소를 표시하지 않아 사본의 쓰기 뒤 해제된 메모리를 읽던 구멍을 막았다(N-240). 벡터 꼴처럼
   '... can borrow into a list inside an element of a list or a vector that `fst` is lent, ...' 오류다.

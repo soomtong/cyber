@@ -1054,6 +1054,8 @@ fn collectBranch(c: *cy.Chunk, set: *ArgBorrows, local: *ir.Expr, node: *ast.Nod
         try collectSlicePlaces(c, e.expr, &places);
     }
     for (places.items) |p| {
+        // A vector that a `scope` call is lent is marked by the local that keeps the borrow (`holdVectorElem`).
+        if (p.vec and p.elems) continue;
         if (p.elems) {
             try addRange(c, &b, .{ .target = null, .slice = p.place, .type = elemType(p.place), .first = true });
             try addPlaceRanges(c, &b, p.place, false);
@@ -1664,6 +1666,18 @@ fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, val: *ir.Expr, node: *ast.Node
     for ([2]?*ir.Expr{ rec.place, rec.target }) |opt_place| {
         const place = opt_place orelse continue;
         try markArg(c, .{ .place = place, .ex = rec.ex, .node = node, .declared = rec.declared }, node, key, scope_arg);
+        // A vector of case elements in the value that the call was lent (`g(w.first(), &w)`, N-367). The mark is shared
+        // like those of `markScopeResultLists`.
+        if (val.type.info.borrow_only and (val.code == .call or val.code == .call_trait) and scopeCalleeOf(c, val) != null and !isMarkedSpan(c, val.type) and findAnchor(place) == null and globalOfPlace(place) == null) {
+            if (vectorOwnerOfPlace(c, place)) |owner| mark: {
+                // The callee gets exclusively what holds the vector, and can reorder it (`rev(idx(&&arr))`).
+                if (val.type.kind() == .ex_borrow) if (val.type.getRefLikeChild()) |t| {
+                    if (t.id() == owner.type.id() or mayHold(c, t, owner.type, 0)) break :mark;
+                };
+                const id = try mark(c, owner, false, node, .initTemp());
+                try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+            }
+        }
         // What a `scope` call took from the elements of a span or a slice (`show(pick(cs), ys)`, `g(inner(xs), ys)`) is
         // marked for the call that takes it (N-230). A span of the elements themselves that builtin slicing made
         // (`ini(cs[1..])`, `f(xs)`) marks none, as a span local does: the callee can write through it.
@@ -1749,6 +1763,17 @@ fn markCallLists(c: *cy.Chunk, val: *ir.Expr, span: bool, marked: ?*ir.Expr, ex_
     try collectSlicePlaces(c, val, &slices);
     c.alias_branch_places = saved_branch;
     for (slices.items) |sp| {
+        // A vector of case elements that the call is lent (`g(&id(&arr)[i].!s, &arr)`, N-367), marked whole, or the
+        // element that a place is in.
+        if (sp.vec) {
+            const target = (if (sp.elems) sp.place else vectorElemPlace(c, sp.place)) orelse continue;
+            if (!slicePath(c, target, null)) continue;
+            // The callee gets exclusively what holds the vector, and can reorder it (`rev(idx(&&arr))`).
+            if (ex_t) |t| if (t.id() == target.type.id() or mayHold(c, t, target.type, 0)) continue;
+            const id = try mark(c, target, false, node, if (key != null) .initTemp() else null);
+            if (id != cy.NullId) if (key) |k| try c.call_marks.append(c.alloc, .{ .key = k, .id = id });
+            continue;
+        }
         var cur = sp.place;
         // A span of the elements of the list itself, not of a list inside its elements. Where an element can hold a list
         // of the same type (`type N: kids []N`, `self.kids[0].kids.span()`), the two are not told apart, and the list
@@ -2362,8 +2387,14 @@ fn markArg(c: *cy.Chunk, p: BorrowedPlace, node: *ast.Node, key: usize, scope_ar
 /// a computed index is marked through its whole vector, so the path has constant indexes only. A global or a reference
 /// on the way is left to `keptAnchor` and `anchorOf`.
 fn vectorElemPlace(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
+    return vectorMarkAt(c, place, null);
+}
+
+/// `vectorElemPlace`, starting with `start` as the part to mark (a whole value that a `scope` call is lent,
+/// `vectorOwnerTarget`).
+fn vectorMarkAt(c: *cy.Chunk, place: *ir.Expr, start: ?*ir.Expr) ?*ir.Expr {
     var cur = place;
-    var mark_at: ?*ir.Expr = null;
+    var mark_at: ?*ir.Expr = start;
     var n: usize = 0;
     while (n < 64) : (n += 1) {
         switch (cur.code) {
@@ -2389,10 +2420,11 @@ fn vectorElemPlace(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
                         cur = init.cast(.address_of).expr;
                         continue;
                     };
-                    // A payload (`arr[0].!s`, through the pointer of `unwrap_addr`), or through a borrow that a local
-                    // holds (`a.*` of `a &[2]C`). A stored reference or pointer can be replaced.
+                    // A payload (`arr[0].!s`, through the pointer of `unwrap_addr`), or through a borrow that a local, a
+                    // field or another borrow holds (`a.*` of `a &[2]C`, `q.a.*` of `a &[2]C`, `b.*.*`, N-367). A
+                    // stored reference or pointer can be replaced.
                     switch (inner.code) {
-                        .local => if (!isBorrowType(inner.type)) return null,
+                        .local, .field, .deref => if (!isBorrowType(inner.type)) return null,
                         .unwrap_addr, .address_of => {},
                         else => return null,
                     }
@@ -2402,12 +2434,12 @@ fn vectorElemPlace(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
                 const call = inner.cast(.call);
                 if (call.numArgs != 2 or !builtinIndex(c, call.func)) return null;
                 const rec = call.args[0];
-                const vec = if (rec.code == .address_of) rec.cast(.address_of).expr else if (isBorrowType(rec.type) and rec.code == .local)
+                const vec = if (rec.code == .address_of) rec.cast(.address_of).expr else if (isBorrowType(rec.type) and (rec.code == .local or rec.code == .field or rec.code == .deref))
                     (c.ir.newExpr(.deref, rec.type.getRefLikeChild() orelse return null, rec.node, .{ .expr = rec }) catch return null)
                 else
                     return null;
                 if (vec.type.kind() != .vector and vec.type.kind() != .partial_vector) return null;
-                if (mark_at == null and cur.type.holdsUnsafeCase(0)) mark_at = cur;
+                if (mark_at == null and caseInPlace(c, cur.type, 0)) mark_at = cur;
                 // An element at a computed index: mark the whole vector, whose path has no such index.
                 if (!isConst(call.args[1]) and mark_at != null) mark_at = vec;
                 cur = vec;
@@ -4100,6 +4132,12 @@ pub fn markLiteralBorrows(c: *cy.Chunk, expr: *ir.Expr, evaluated: bool) !void {
             try collectSlicePlaces(c, leaf, &slices);
         }
         for (slices.items) |sp| {
+            if (sp.vec) {
+                // A vector of case elements that the call borrows into (`for w.items() |&x|`, N-367).
+                const target = (if (sp.elems) sp.place else vectorElemPlace(c, sp.place)) orelse continue;
+                if (slicePath(c, target, null)) _ = try mark(c, target, false, sp.node, null);
+                continue;
+            }
             var cur = sp.place;
             var elems = sp.elems;
             while (if (elems) cur else try sliceOfPlace(c, cur)) |slice| {
@@ -8498,11 +8536,81 @@ fn holdPlainElems(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, cur: *ir.
     try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
 }
 
+/// What to mark for the value `arg` that a `scope` call is lent (`&w`, `&arr`, `a` of `a &[2]C`, `self`), when the value
+/// holds a vector whose elements hold a case: the value itself, whose path the mark reads again. The call can return a
+/// borrow into a payload of such an element (`&self.arr[0].!s`), which a span of the vector could reorder (N-367).
+fn vectorOwnerTarget(c: *cy.Chunk, arg_: *ir.Expr) !?*ir.Expr {
+    var arg = copiedFrom(c, arg_);
+    if (arg.code == .trait) arg = arg.cast(.trait).ref;
+    const place = if (arg.code == .address_of) arg.cast(.address_of).expr else if (isBorrowType(arg.type) and (arg.code == .local or arg.code == .field or arg.code == .deref))
+        try c.ir.newExpr(.deref, arg.type.getRefLikeChild() orelse return null, arg.node, .{ .expr = arg })
+    else if (arg.type.kind() == .vector or arg.type.kind() == .partial_vector or arg.type.kind() == .struct_t)
+        arg
+    else
+        return null;
+    return vectorOwnerOfPlace(c, place);
+}
+
+/// `vectorOwnerTarget` for the place of the value.
+fn vectorOwnerOfPlace(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
+    if (!holdsCaseVector(c, place.type, 0)) return null;
+    return vectorMarkAt(c, place, place);
+}
+
+/// Whether a value of type `t` holds, in place, a vector whose elements hold a case that the program can borrow into
+/// (`caseInPlace`).
+fn holdsCaseVector(c: *cy.Chunk, t: *cy.Type, depth: usize) bool {
+    if (depth > 16) return false;
+    switch (t.kind()) {
+        .vector, .partial_vector => {
+            const elem_t = if (t.kind() == .vector) t.cast(.vector).elem_t else t.cast(.partial_vector).elem_t;
+            return caseInPlace(c, elem_t, 0) or holdsCaseVector(c, elem_t, depth + 1);
+        },
+        .struct_t => {
+            if (builtinStruct(c, t)) return false;
+            const fields = t.fields() orelse return false;
+            for (fields) |f| {
+                if (holdsCaseVector(c, f.type, depth + 1)) return true;
+            }
+            return false;
+        },
+        else => return false,
+    }
+}
+
+/// Whether a value of type `t` holds in place an option, a choice or a result whose payload the program can borrow
+/// (`Type.holdsUnsafeCase`), not counting the private fields of builtin types (the `?^RawBuffer` of a list), which no
+/// borrow of the program reaches.
+fn caseInPlace(c: *cy.Chunk, t: *cy.Type, depth: usize) bool {
+    if (depth > 16) return true;
+    switch (t.kind()) {
+        .choice, .c_union, .option, .result => return t.holdsUnsafeCase(0),
+        .struct_t => {
+            if (builtinStruct(c, t)) return false;
+            const fields = t.fields() orelse return false;
+            for (fields) |f| {
+                if (caseInPlace(c, f.type, depth + 1)) return true;
+            }
+            return false;
+        },
+        .vector => return caseInPlace(c, t.cast(.vector).elem_t, depth + 1),
+        .partial_vector => return caseInPlace(c, t.cast(.partial_vector).elem_t, depth + 1),
+        else => return false,
+    }
+}
+
+/// Whether the struct type `t` is declared by a builtin module (`str`, `Slice`, `Map`).
+fn builtinStruct(c: *cy.Chunk, t: *cy.Type) bool {
+    const decl = t.sym().head.declNodeOrNull() orelse return false;
+    return c.compiler.chunks.items[decl.src()].is_builtin;
+}
+
 /// `holdSliceBuffers` for a place in a case element of a vector (`BorrowedPlace.vec`): marks that element, or the vector
 /// for a computed index (`vectorElemPlace`), as long as the local keeps the borrow (N-366).
 fn holdVectorElem(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, cur: *ir.Expr, writes: usize,
     hold_slot: ?sema.LocalId, unslotted: bool, group: *std.ArrayListUnmanaged(SlotRange), would_mark: *bool) !void {
-    const target = vectorElemPlace(c, cur) orelse return;
+    // A value that a `scope` call is lent is marked whole (`vectorOwnerTarget`).
+    const target = (if (place.elems) try vectorOwnerTarget(c, cur) else vectorElemPlace(c, cur)) orelse return;
     if (!slicePath(c, target, null) or !liveSlicePath(c, target)) {
         return c.reportErrorFmt("`{}` borrows into a case element of a vector that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the vector in a local first.", &.{v(placeText(c, place.node))}, place.node);
     }
@@ -8586,6 +8694,12 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 const lent_start = out.items.len;
                 try collectSlicePlaces(c, call.args[idx], out);
                 try collectArgSlices(c, call.args[idx], expr.type, out);
+                // A vector of case elements in the value lent to a function of the program (`w.first()` of
+                // `&self.arr[0].!s`, N-367). A builtin (`arr[..]`) checks the marks itself, and so does a span of such
+                // elements that the function returns (`isMarkedSpan`): a borrow through it is marked where it is taken.
+                if (expr.type.info.borrow_only and scopeCalleeOf(c, expr) != null and !isMarkedSpan(c, expr.type)) if (try vectorOwnerTarget(c, call.args[idx])) |owner| {
+                    try out.append(c.alloc, .{ .place = owner, .ex = false, .node = expr.node, .slice = true, .vec = true, .elems = true });
+                };
                 for (out.items[lent_start..]) |*lent| lent.lent_to = expr;
                 // A branch expression as the argument (`first(if (k == 0) &a else &b)`, N-336), for a local that keeps
                 // the result: the marks read the paths of the branch that ran (`holdSliceBuffers`).

@@ -1894,7 +1894,11 @@ This holds for a vector behind a borrow parameter or a field of `self` too (`pay
 `pay(&self.arr[0])`). An element at a computed index (`&arr[i].!s`) is marked through its whole vector. A later call of
 the same statement that could reorder the vector first is the error '... borrows into a case element of a vector. A
 later call or change in this statement could reorder the vector before the borrow is checked. ...'
-(`a, k := &arr[0], rev(sp)`). A span
+(`a, k := &arr[0], rev(sp)`). A `scope` function of the program that is lent a value holding such a vector
+(`fst(&arr)`, `w.first()` of `&self.arr[0].!s`) makes a local that keeps its result, or a call that takes it, mark that
+whole value. A span of the elements that it returns (`sp(&&arr)` of `a[..]`) marks nothing, as a borrow through the
+span is marked where it is taken. A vector behind a borrow in a field or behind a borrow of a borrow (`q.a[0]`,
+`b.*[i]`) is marked too. A span
 of the vector that reorders or replaces that element meanwhile (`sp.reverse()`, `arr.reverse()`, `rev(arr)` for a
 `[&]C` parameter) panics: 'Cannot change `the order of the elements` while a local borrows `arr[0]`, ...'.
 

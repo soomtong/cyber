@@ -794,7 +794,8 @@ pub fn destroyObject(self: *cy.Heap, obj: *cy.heap.HeapObject, comptime fatal: b
                     }
                     self.freeObject(obj, struct_t.size);
                 },
-                .func_ptr => {},
+                // The box of a function pointer that a closure captured (`allocBoxValue`, N-83).
+                .func_ptr => self.freePoolObject(obj),
                 .func => {
                     switch (obj.func.kind) {
                         .host => {

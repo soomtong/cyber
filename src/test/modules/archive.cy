@@ -160,6 +160,12 @@ big_size := []byte{0x80, 0, 0, 0, 0x3f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
 os.write_file_bytes(root + '/huge.tar', tar({entry('a', '0', 'x', ''), with_size(entry('b', '0', '', ''), big_size)}))!
 t.eq(error.TooBig, archive.extract(root + '/huge.tar', root + '/huge').unwrap_error())
 
+-- A zip name of 65535 bytes, the most that its field holds.
+w2 := archive.writer(root + '/longname.zip')!
+w2.add_bytes('z'.repeat(65535), 'x')!
+w2.finish()!
+t.eq(65535, archive.list(root + '/longname.zip')![0].name.len())
+
 -- An old tar marks a directory by the `/` at the end of a file name. A hard link to itself is skipped.
 os.write_file_bytes(root + '/v7.tar', tar({entry('dir/', '0', '', ''), entry('dir/f', '0', 'v7', ''), entry('dir/f', '1', '', 'dir/f')}))!
 archive.extract(root + '/v7.tar', root + '/v7')!

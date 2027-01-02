@@ -743,6 +743,9 @@ fn parsePax(r: *Reader, data: []const u8, have_name: *bool, have_link: *bool, si
         const eq = std.mem.indexOfScalar(u8, rec, '=') orelse return error.InvalidArchive;
         const key = rec[0..eq];
         const value = rec[eq + 1 ..];
+        if ((std.mem.eql(u8, key, "path") or std.mem.eql(u8, key, "linkpath")) and value.len > name_max) {
+            return error.InvalidArchive;
+        }
         if (std.mem.eql(u8, key, "path")) {
             r.name.clearRetainingCapacity();
             try r.name.appendSlice(gpa, value);
@@ -830,12 +833,13 @@ fn zipNext(r: *Reader, info: *EntryInfo) !void {
     const crc = le32(h[16..]);
     const csize = le32(h[20..]);
     const usize_ = le32(h[24..]);
-    const name_len = le16(h[28..]);
-    const extra_len = le16(h[30..]);
-    const comment_len = le16(h[32..]);
+    // Widened before they are added: `u16` sums overflow.
+    const name_len: usize = le16(h[28..]);
+    const extra_len: usize = le16(h[30..]);
+    const comment_len: usize = le16(h[32..]);
     const ext_attr = le32(h[38..]);
     const offset = le32(h[42..]);
-    const total = 46 + @as(usize, name_len) + extra_len + comment_len;
+    const total = 46 + name_len + extra_len + comment_len;
     if (cd.len - p < total) return error.InvalidArchive;
     r.central_pos += total;
     const name = h[46..][0..name_len];

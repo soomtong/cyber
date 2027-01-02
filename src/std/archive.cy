@@ -113,15 +113,21 @@ fn open(src str) -> Error!Reader:
         return archive_error(-id)
     return Reader{id: id}
 
---| Returns the entries of an archive. More than 100000 entries (`ExtractOptions.max_entries`) is `error.TooBig`.
+--| Returns the entries of an archive. More than 100000 entries (`ExtractOptions.max_entries`), or more than 64 MiB of
+--| names and link targets together, is `error.TooBig`.
 fn list(src str) -> Error![]Entry:
     r := open(src)!
     res := []Entry{}
+    var names int = 0
     while r.next()! |e|:
-        if res.len() >= ExtractOptions{}.max_entries:
+        names += e.name.len() + e.link.len()
+        if res.len() >= ExtractOptions{}.max_entries or names > ListNamesMax:
             return error.TooBig
         res += e
     return res
+
+--| The most bytes of names and link targets that `list` keeps.
+const ListNamesMax = 64 << 20
 
 --| Unpacks an archive into the directory `dest`, which is made when it is missing. See `extract(src, dest, opts)`.
 fn extract(src str, dest str) -> Error!void:

@@ -75,6 +75,7 @@ const named_std_mods = [_]StdEntry{
     .{ "url", .{ .bind_fn = C.mod_bind_url } },
     .{ "term", .{ .bind_fn = C.mod_bind_term } },
     .{ "diff", .{ .bind_fn = C.mod_bind_diff } },
+    .{ "log", .{ .bind_fn = C.mod_bind_log } },
     .{ "crypto", .{ .bind_fn = C.mod_bind_crypto } },
     .{ "glob", .{ .bind_fn = C.mod_bind_glob } },
     .{ "csv", .{ .bind_fn = C.mod_bind_csv } },
@@ -215,7 +216,8 @@ fn err_(_: ?*C.Thread, str: C.Bytes) callconv(.c) void {
     if (C.silent()) {
         return;
     }
-    std.Io.File.stderr().writeStreamingAll(stdx.io(), C.from_bytes(str)) catch @panic("error");
+    // A closed or full stderr has nowhere to report to: the text is dropped, as a C program's `fprintf(stderr)` does.
+    std.Io.File.stderr().writeStreamingAll(stdx.io(), C.from_bytes(str)) catch {};
 }
 
 // Not thread-safe.

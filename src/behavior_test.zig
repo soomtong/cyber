@@ -1960,6 +1960,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/encoding.cy");
     run.case("modules/mime.cy");
     run.case("modules/diff.cy");
+    run.case("modules/log.cy");
     run.case("modules/cron.cy");
     run.case("modules/crypto.cy");
     run.case("modules/crypto_key_pair_changed_panic.cy");

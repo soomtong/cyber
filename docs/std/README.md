@@ -53,6 +53,7 @@ prints every signature.
 | [crypto](crypto.md) | Encryption, signatures, password hashes and HKDF. |
 | [semver](semver.md) | Semantic versions and npm version ranges. |
 | [diff](diff.md) | Differences of texts and lists, unified patches. |
+| [log](log.md) | Leveled and structured logs: text or JSON Lines, to stderr, stdout or a file. |
 
 ## Text
 

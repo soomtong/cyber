@@ -328,7 +328,7 @@ SMTP(메일 보내기), 문자열 템플릿(Jinja · mustache 꼴), INI 파싱, 
 - [x] 4.7 PTY(2027-01-02, std 내장, `project_os_pty.md`. `os.Cmd.start_pty`, Windows ConPTY는 Windows PC에서 확인. `expect`는 나중에 패키지)
 - [x] 4.8 `xml`(2027-01-02, 새 모듈, `project_std_xml.md`. 순수 Cyber, 트리 · 이벤트 · 경로 · 직렬화, DTD 거절)
 - [ ] 4.9 S3(공식 패키지로 미룸, 패키지 시스템 논의 뒤)
-- [ ] 4.10 로그(`log` 모듈)
+- [x] 4.10 로그(2027-01-02, 새 모듈 `log`, `project_std_log.md`. slog 꼴 짝 0–6, text · JSON Lines, stderr · stdout · 파일)
 - [ ] 4.11 파일 잠금(`os`)
 - [ ] 4.12 multipart/form-data(`http` · `http_server`)
 - [ ] 4.13 YAML

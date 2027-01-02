@@ -9180,6 +9180,8 @@ fn (&Box[]) dup() -> T:
   * [Cron schedules.](#cron-schedules)
   * [Random numbers.](#random-numbers)
   * [Retrying and repeating.](#retrying-and-repeating)
+  * [Semantic versions.](#semantic-versions)
+  * [Logs.](#logs)
 * [Importing.](#importing)
   * [Import file.](#import-file)
   * [Import URL.](#import-url)
@@ -12812,6 +12814,37 @@ tags := {'v1.2.0', 'v1.10.1', 'v2.0.0', 'latest'}
 print(semver.max_satisfying(tags[..], '^1.2')!.?)   --> 1.10.1
 ```
 An invalid range is `error.Syntax`, and `semver.satisfies(v, range)` with a `Version` returns `false` for it instead.
+
+### Logs.
+`log` writes lines with a level, a message and key-value fields, as Go's `log/slog` does. Keys are strings and values are of any type, up to six pairs after the message:
+```cy
+use log
+
+log.info('served', 'path', '/users', 'ms', 12)
+--> 2027-01-02T08:06:50.378Z INFO  served path=/users ms=12
+log.debug('cache miss')
+```
+The levels are `debug`, `info`, `warn` and `error`, and lines below `info` are dropped by default. `log.at(level, msg, ...)` takes the level as a value. An odd number of arguments after the message is a compile error, as no overload takes it.
+
+`log.setup(Options)` sets the least level, the format, whether lines start with the time, and where they go: stderr, stdout or the end of a `file`. The `.json` format writes one object a line (JSON Lines). The module reads no environment variable, so a script reads `LOG_LEVEL` itself:
+```cy
+use log
+use os
+
+level := log.parse_level(os.get_env('LOG_LEVEL') ?else 'info') ?else log.Level.info
+log.setup({level: level, format: .json, time: false})!
+log.warn('disk', 'free', 0.08)
+--> {"level":"warn","msg":"disk","free":0.08}
+```
+`log.with(key, value, ...)` returns a `Logger` whose lines all have these fields, with the same methods:
+```cy
+use log
+
+req := log.with('request_id', '7f3a')
+req.info('done', 'status', 200)
+--> 2027-01-02T08:06:50.379Z INFO  done request_id=7f3a status=200
+```
+A value is turned into text only for a line that is written, but the arguments are computed before the level is checked; put a costly one behind `if log.enabled(.debug):`. In the text format, a value with a space, `=`, `"` or a backslash is quoted, and control characters, U+2028, U+2029, backslashes and bytes that are not UTF-8 are written as escapes (`\n`, `\x1b`, `\u2028`, `\\`, `\xff`) in the message, the keys and the values, so logged input cannot make a line of its own or send codes to the terminal. The message is not quoted: programs read the `.json` format, where bytes that are not UTF-8 become U+FFFD. `setup` sets every setting, so the ones that it leaves out go back to their defaults; `log.set_level` changes only the level. The settings belong to the process, and each line is written whole, so lines of threads and fibers do not mix. `use log` hides the builtin `log(x)`, which sends a value to the host of an embedded VM, in that file.
 
 ## Importing.
 The `use` statement can import modules. Builtin and std modules such as `math` can be imported without any configuration:

@@ -1221,6 +1221,7 @@ CLBytes cl_mod_bind_hash(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_url(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_term(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_diff(CLVM* vm, CLSym* mod);
+CLBytes cl_mod_bind_log(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_crypto(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_glob(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_csv(CLVM* vm, CLSym* mod);

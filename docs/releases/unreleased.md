@@ -121,6 +121,12 @@
 
 ## 표준 모듈
 
+- 새 `log` 모듈: 단계별 · 구조화 로그. `log.info('served', 'path', p, 'ms', 12)`처럼 메시지 뒤에 키-값 짝을 6개까지
+  받는다(짝이 홀수면 컴파일 오류). 단계는 `debug` · `info` · `warn` · `error`, 기본 `info`. `log.setup`으로 형식(사람용
+  text, JSON Lines), 시각, 출력(stderr · stdout · 파일 이어 쓰기)을 정한다. `log.with`는 필드를 단 `Logger`를 준다. 설정은
+  프로세스 전체에 걸리고 한 줄은 통째로 나간다. text 형식은 제어 문자를 이스케이프해 로그 주입을 막는다. `use log`는 그
+  파일에서 core `log(x)`를 가린다.
+- CLI: stderr에 쓰지 못하면(닫힌 stderr, 꽉 찬 파이프) `eprint`가 panic하던 것을 고쳤다. 글은 버려진다.
 - `term.raw()` · `Raw.read()` · `term.read_key()`: 키를 하나씩 읽는다(`Key`, `key.name()`이 `'ctrl+c'` · `'up'` 꼴).
   끝 · `os.exit` · panic · Ctrl-C 뒤 터미널을 되돌리고, Ctrl-Z는 되돌린 채 멈췄다가 다시 raw로. 그 위에
   `term.select(prompt, items)` 화살표 메뉴와 `term.confirm(prompt)`, 바이트를 읽는 `term.parse_keys`.

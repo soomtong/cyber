@@ -278,6 +278,7 @@ std_mods := []ModulePair{
     {path: '../src/std/semver.cy', section: 'semver'},
     {path: '../src/std/mime.cy', section: 'mime'},
     {path: '../src/std/diff.cy', section: 'diff'},
+    {path: '../src/std/log.cy', section: 'log'},
     {path: '../src/std/cron.cy', section: 'cron'},
     {path: '../src/std/crypto.cy', section: 'crypto'},
     {path: '../src/std/dns.cy', section: 'dns'},

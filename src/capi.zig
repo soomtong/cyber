@@ -60,6 +60,7 @@ pub const mod_bind_hash = c.cl_mod_bind_hash;
 pub const mod_bind_url = c.cl_mod_bind_url;
 pub const mod_bind_term = c.cl_mod_bind_term;
 pub const mod_bind_diff = c.cl_mod_bind_diff;
+pub const mod_bind_log = c.cl_mod_bind_log;
 pub const mod_bind_crypto = c.cl_mod_bind_crypto;
 pub const mod_bind_glob = c.cl_mod_bind_glob;
 pub const mod_bind_csv = c.cl_mod_bind_csv;

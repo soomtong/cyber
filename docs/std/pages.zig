@@ -18,6 +18,7 @@ pub const pages = [_]Page{
     .{ .name = "websocket", .text = @embedFile("websocket.md") },
     .{ .name = "crypto", .text = @embedFile("crypto.md") },
     .{ .name = "diff", .text = @embedFile("diff.md") },
+    .{ .name = "log", .text = @embedFile("log.md") },
     .{ .name = "compress", .text = @embedFile("compress.md") },
     .{ .name = "archive", .text = @embedFile("archive.md") },
     .{ .name = "csv", .text = @embedFile("csv.md") },

@@ -10,7 +10,7 @@ fn main():
     work(&xs)!
 
 --cytest: error
---CompileError: A fiber of the `scope` block cannot borrow `o.*[1]`: the place is in the elements of a list or behind a reference, and it is not checked while the fibers run. Give the fiber what holds the place (`&xs`) and an index instead.
+--CompileError: A fiber of the `scope` block cannot take `o.*[1]`: it borrows into the elements of a list or behind a reference, which is not checked while the fibers run. Give the fiber the list itself (`&xs`) and an index instead.
 --
 --@MainPath():7:24:
 --        s.start(kept, {&o.*[1]})

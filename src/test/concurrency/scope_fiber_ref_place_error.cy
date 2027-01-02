@@ -11,7 +11,7 @@ fn work() -> !void:
 work()!
 
 --cytest: error
---CompileError: A fiber of the `scope` block cannot borrow `h.xs[0]`: the place is in the elements of a list or behind a reference, and it is not checked while the fibers run. Give the fiber what holds the place (`&xs`) and an index instead.
+--CompileError: A fiber of the `scope` block cannot take `h.xs[0]`: it borrows into the elements of a list or behind a reference, which is not checked while the fibers run. Give the fiber the list itself (`&xs`) and an index instead.
 --
 --@MainPath():10:24:
 --        s.start(kept, {&h.xs[0]})

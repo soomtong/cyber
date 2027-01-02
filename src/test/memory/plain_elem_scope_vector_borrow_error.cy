@@ -18,7 +18,7 @@ fn main():
     show(&ys, &&xs[1])
 
 --cytest: error
---CompileError: `hq(&b)` can point into a list behind a borrow that a vector, an option or a case holds in what it is lent, which the call cannot mark, and another argument of the call can free it. Keep that borrow in a local first.
+--CompileError: `hq(&b)` can point into a list behind a borrow that a vector, an option or a case holds in what it is lent, which the call cannot mark, and another argument of the call can free it. Pass the list itself and an index instead.
 --
 --@MainPath():14:9:
 --    usr(hq(&b), p)

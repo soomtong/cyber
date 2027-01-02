@@ -1219,6 +1219,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/plain_elem_branch_local_borrow_kept_panic.cy");
     run.case("memory/plain_elem_branch_field_read_arg_panic.cy");
     run.case("memory/plain_elem_scope_branch_field_arg_panic.cy");
+    run.case("memory/plain_elem_branch_ex_kept.cy");
     run.case("memory/plain_elem_scope_branch_kept_panic.cy");
     run.case("memory/plain_elem_scope_ex_branch_arg_panic.cy");
     run.case("memory/plain_elem_scope_ex_arg_panic.cy");

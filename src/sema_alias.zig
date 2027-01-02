@@ -733,7 +733,7 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
     try set.collect(c, args[0..n], nodes[0..n], seqs[0..n], skip, outer);
     for (set.borrows.items) |*b| {
         if (b.unmarkable and exclusiveLeads(c, set.borrows.items, b.target_t)) {
-            return c.reportErrorFmt("`{}` can point into a list behind a borrow that a vector, an option or a case holds in what it is lent, which the call cannot mark, and another argument of the call can free it. Keep that borrow in a local first.", &.{v(placeText(c, b.node))}, b.node);
+            return c.reportErrorFmt("`{}` can point into a list behind a borrow that a vector, an option or a case holds in what it is lent, which the call cannot mark, and another argument of the call can free it. Pass the list itself and an index instead.", &.{v(placeText(c, b.node))}, b.node);
         }
     }
     if (!needsChecks(c, set.borrows.items)) return false;
@@ -1270,7 +1270,15 @@ fn walkBranchPlain(c: *cy.Chunk, expr: *ir.Expr, out: BranchPlainOut, in_branch:
             if (in_branch) {
                 if (try plainElemSlice(c, place)) |slice| switch (out) {
                     .arg => |b| try addPlainList(c, b, slice),
-                    .places => |places| try places.append(c.alloc, .{ .place = place, .ex = expr.type.info.ex_borrow, .node = expr.node }),
+                    // The mark only keeps the buffer of the list from being released (`check_free`), so it is shared:
+                    // two exclusive marks of the branches (`if (k > 0) &&q.*[0] else &&q.*[1]`) would conflict, and one
+                    // of a branch that did not run would forbid reads. One mark for each list.
+                    .places => |places| {
+                        for (places.items) |pl| {
+                            const other = (try plainElemSlice(c, pl.place)) orelse continue;
+                            if (samePath(other, slice)) break;
+                        } else try places.append(c.alloc, .{ .place = place, .ex = false, .node = expr.node });
+                    },
                 };
             }
             switch (place.code) {
@@ -1353,7 +1361,27 @@ fn addPlainLentRanges(c: *cy.Chunk, b: *ArgBorrow, arg_: *ir.Expr, ret_t: *cy.Ty
         break :blk try c.ir.newExpr(.deref, child, arg.node, .{ .expr = arg });
     };
     const target_t = ret_t.getRefLikeChild() orelse ret_t;
+    const was_unmarkable = b.unmarkable;
     try addPlainSlicesIn(c, b, target, target_t, try behindBorrowLocal(c, target), 0);
+    // A local whose borrows point into the elements of a list keeps marks of them. One without (`B{v: {&x, &y}}` of
+    // locals) lends no such list, whatever its type could hold.
+    if (b.unmarkable and !was_unmarkable) {
+        if (placeLocalRoot(target)) |root| {
+            if (liveLocalOfIr(c, root.cast(.local).id)) |id| {
+                const local = c.varStack.items[id];
+                if (!local.inner.local.isParam and !localKeepsMarks(c, id)) b.unmarkable = false;
+            }
+        }
+    }
+}
+
+/// Whether the local `id` keeps a borrow that runtime marks check: its own marks, marks of the elements of a list, or a
+/// `_hold` local.
+fn localKeepsMarks(c: *cy.Chunk, id: sema.LocalId) bool {
+    if (holdsMark(c, id)) return true;
+    for (c.alias_slice_marks.items) |e| if (e.holder == id) return true;
+    for (c.alias_hold_slots.items) |e| if (e.target == id) return true;
+    return false;
 }
 
 /// `addPlainLentRanges` for the value at `place`: a list of plain data, or the fields of a struct, and the targets of
@@ -6147,7 +6175,7 @@ pub fn keepFiberBorrows(c: *cy.Chunk, scope_local: sema.LocalId, lit: *ir.Expr) 
 }
 
 fn reportFiberBorrow(c: *cy.Chunk, node: *ast.Node) anyerror {
-    return c.reportErrorFmt("A fiber of the `scope` block cannot borrow `{}`: the place is in the elements of a list or behind a reference, and it is not checked while the fibers run. Give the fiber what holds the place (`&xs`) and an index instead.", &.{v(placeText(c, node))}, node);
+    return c.reportErrorFmt("A fiber of the `scope` block cannot take `{}`: it borrows into the elements of a list or behind a reference, which is not checked while the fibers run. Give the fiber the list itself (`&xs`) and an index instead.", &.{v(placeText(c, node))}, node);
 }
 
 /// Refuses the borrows of the arguments of a fiber (`keepFiberBorrows`) when keeping them made a mark from the local
@@ -6167,18 +6195,26 @@ fn checkFiberHolds(c: *cy.Chunk, p: AliasPending, first: usize) !void {
         try sourceLocals(c, p.init, &srcs);
         for (srcs.items) |src| {
             if (src == p.target) continue;
-            if (holdsMark(c, src) or for (c.alias_slice_marks.items) |e| {
-                if (e.holder == src) break true;
-            } else false or for (c.alias_hold_slots.items) |e| {
-                if (e.target == src) break true;
-            } else false) {
+            if (localKeepsMarks(c, src)) {
                 const name = c.varStack.items[src].name();
                 return c.reportErrorFmt("A fiber of the `scope` block cannot take the borrow that `{}` holds: a mark checks it for `{}`, which can end before the fibers are done. Give the fiber what holds the place (`&xs`) and an index instead.", &.{ v(name), v(name) }, p.init.node);
             }
         }
         return;
     }
-    return reportFiberBorrow(c, node.?);
+    // The argument of the literal that the mark is for (`first(&ys)`, not `ys`).
+    var at = node.?;
+    if (p.init.code == .init) {
+        const init = p.init.cast(.init);
+        const pos = at.pos();
+        for (init.args[0..init.nargs]) |arg| {
+            if (arg.node.pos() <= pos and pos < arg.node.end()) {
+                at = arg.node;
+                break;
+            }
+        }
+    }
+    return reportFiberBorrow(c, at);
 }
 
 /// Records that the statement keeps the borrow `init` of `owner` in the local `target`.

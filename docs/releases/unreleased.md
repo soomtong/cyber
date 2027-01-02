@@ -364,7 +364,7 @@
   else ...).r`)도 같다.
   `scope` 함수가 안쪽 리스트로 돌려준 `&&` 빌림(`usrx(firstx(o), p)`)과, 그런 결과를 담은 가지 값의 필드도 호출 동안
   표시한다.
-  빌려 준 값의 벡터 · 옵션이 지역 자체를 빌리면(`B{v: {&x, &y}}`) 거부하지 않는다.
+  빌려 준 값이 지역 자체의 빌림만 담은 literal이면(`b := B{v: {&x, &y}}`, 함수가 `b`를 바꾸지 않을 때) 거부하지 않는다.
   빌려 준 값의 벡터 · 옵션 · case 안 빌림 뒤 리스트로 돌려줄 수 있는 호출(`hq(&b)`, `b := B{v: {&o.*[0], &o.*[1]}}`)은 표시할
   수 없어, 그 리스트를 풀 수 있는 `&&` 인자와 함께면 '`hq(&b)` can point into a list behind a borrow that a vector, an option
   or a case holds in what it is lent, ...' 오류다.

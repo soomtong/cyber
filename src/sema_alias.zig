@@ -1363,15 +1363,56 @@ fn addPlainLentRanges(c: *cy.Chunk, b: *ArgBorrow, arg_: *ir.Expr, ret_t: *cy.Ty
     const target_t = ret_t.getRefLikeChild() orelse ret_t;
     const was_unmarkable = b.unmarkable;
     try addPlainSlicesIn(c, b, target, target_t, try behindBorrowLocal(c, target), 0);
-    // A local whose borrows point into the elements of a list keeps marks of them. One without (`B{v: {&x, &y}}` of
-    // locals) lends no such list, whatever its type could hold.
+    // A local that a literal of borrows of plain locals initialized (`b := B{v: {&x, &y}}`), and that the function does
+    // not change, lends no list, whatever its type could hold. Anything else stays refused: a copy (`c := b`), a borrow
+    // of it (`rb := &b`), a borrow that a local holds (`B{v: {q, q}}`).
     if (b.unmarkable and !was_unmarkable) {
-        if (placeLocalRoot(target)) |root| {
-            if (liveLocalOfIr(c, root.cast(.local).id)) |id| {
-                const local = c.varStack.items[id];
-                if (!local.inner.local.isParam and !localKeepsMarks(c, id)) b.unmarkable = false;
+        if (target.code == .local) {
+            if (liveLocalOfIr(c, target.cast(.local).id)) |id| {
+                if (plainBorrowsOnly(c, id)) b.unmarkable = false;
             }
         }
+    }
+}
+
+/// Whether the local `id` holds only borrows of plain locals of the function (`B{v: {&x, &y}}`), as its literal
+/// initializer says, and no statement of the function changes it (`sema_move.replacesVar`, `changesValue`).
+fn plainBorrowsOnly(c: *cy.Chunk, id: sema.LocalId) bool {
+    const local = c.varStack.items[id];
+    if (local.type != .local or local.inner.local.isParam or local.inner.local.hidden) return false;
+    const decl = local.inner.local.declIrStart;
+    if (decl.code != .declare_local) return false;
+    const init = decl.cast(.declare_local).init orelse return false;
+    if (!literalOfPlainBorrows(c, init, 0)) return false;
+    const name = local.name();
+    const node = c.proc().node;
+    return !cy.sema_move.replacesVar(name, node) and !cy.sema_move.changesValue(.{ .name = name, .t = local.decl_t }, node);
+}
+
+fn literalOfPlainBorrows(c: *cy.Chunk, expr: *ir.Expr, depth: usize) bool {
+    if (depth > 8) return false;
+    if (!expr.type.info.borrow_only and !isBorrowType(expr.type)) return true;
+    switch (expr.code) {
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |a| if (!literalOfPlainBorrows(c, a, depth + 1)) return false;
+            return true;
+        },
+        .lift => return literalOfPlainBorrows(c, expr.cast(.lift).child, depth + 1),
+        .call => {
+            // An option of the value (`?&int` of `&x`).
+            const call = expr.cast(.call);
+            if (definedByProgram(c, call.func) or call.numArgs != 1 or call.args[0].code == .call) return false;
+            return literalOfPlainBorrows(c, call.args[0], depth + 1);
+        },
+        .address_of => {
+            const place = expr.cast(.address_of).expr;
+            if (place.code != .local) return false;
+            const src = liveLocalOfIr(c, place.cast(.local).id) orelse return false;
+            const t = c.varStack.items[src].decl_t;
+            return !isBorrowType(t) and !t.info.borrow_only and !c.varStack.items[src].inner.local.hidden;
+        },
+        else => return false,
     }
 }
 

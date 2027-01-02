@@ -1,6 +1,7 @@
 -- Reads keys in a terminal: `src/tools/verify.sh` (step 16) runs `cyber keys.cy <cyber>`, and this script runs
 -- `keys_child.cy` with that cyber in an `os.Pty` and types at it. After each way of ending (the end of the script,
--- `os.exit`, a panic, Ctrl-C), `stty` shows the terminal as it was: raw mode went away. POSIX only.
+-- `os.exit`, a panic, Ctrl-C), `stty` shows the terminal as it was: raw mode went away. On Windows the terminal is a
+-- pseudo console, whose console host turns the bytes that are typed into key events and back.
 use meta
 use os
 use time
@@ -79,6 +80,50 @@ fn main_posix() -> !void:
     -- Without signals, Ctrl-C is a key.
     test.eq(true, run('nosig', '\x03', 'q')!.contains('key ctrl+c\nkey q\nrc=0\n' + restored))
 
+-- Whether `parts` come in `text` in this order. A pseudo console moves the cursor between lines of its own.
+fn in_order(text str, parts []str) -> bool:
+    var rest str = text
+    for parts |part|:
+        i := rest.index(part) ?else return false
+        rest = rest[i + part.len()..]
+    return true
+
+-- Runs the child in `mode` in a pseudo console, types `keys` and then `last`, and returns what came and the exit code.
+type Ran:
+    out str
+    code int
+
+fn run_windows(mode str, keys str, last str) -> !Ran:
+    p := os.cmd({cyber(), child, mode}).timeout(time.seconds(30)).start_pty()!
+    out := until(&p, if (mode == 'input') 'ready' else 'raw')!
+    p.write(keys)!
+    time.sleep(time.millis(200))
+    p.write(last)!
+    out += p.read_all()!
+    return {out: out, code: p.wait_code()!}
+
+fn main_windows() -> !void:
+    got := run_windows('keys', 'a\x1b[A\x1b[1;5D\xed\x95\x9c\t\x7f\x1bOP\x1b[15~\x1bx\x1b', 'q')!
+    test.eq(true, in_order(got.out, {'key a', 'key up', 'key ctrl+left', 'key 한', 'key tab', 'key backspace', 'key f1',
+        'key f5', 'key alt+x', 'key escape', 'key q'}))
+    test.eq(0, got.code)
+    -- A console reads in the code page of the console, CP949 on a Korean Windows: `os.input` reads it as UTF-16.
+    line := run_windows('input', 'bob한글\r', 'z')!
+    test.eq(true, line.out.contains('name bob한글 key z'))
+    test.eq(0, line.code)
+    -- Ctrl-C at a prompt ends the program, and is not the end of the input.
+    prompt := run_windows('input', 'ab', '\x03')!
+    test.eq(false, prompt.out.contains('name'))
+    test.eq(3221225786, prompt.code)
+    -- Ctrl-C ends the program (`STATUS_CONTROL_C_EXIT`), and without signals it is a key.
+    stopped := run_windows('keys', '', '\x03')!
+    test.eq(3221225786, stopped.code)
+    nosig := run_windows('nosig', '\x03', 'q')!
+    test.eq(true, in_order(nosig.out, {'key ctrl+c', 'key q'}))
+    test.eq(0, nosig.code)
+
 if meta.system() != .windows:
     main_posix()!
+else:
+    main_windows()!
 print('done')

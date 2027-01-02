@@ -22,8 +22,6 @@ const win = struct {
     const WAIT_TIMEOUT: u32 = 0x102;
     extern "kernel32" fn GetConsoleMode(h: HANDLE, mode: *u32) callconv(.winapi) BOOL;
     extern "kernel32" fn SetConsoleMode(h: HANDLE, mode: u32) callconv(.winapi) BOOL;
-    extern "kernel32" fn GetConsoleCP() callconv(.winapi) u32;
-    extern "kernel32" fn SetConsoleCP(cp: u32) callconv(.winapi) BOOL;
     extern "kernel32" fn WaitForSingleObject(h: HANDLE, ms: u32) callconv(.winapi) u32;
     const KEY_EVENT: u16 = 0x0001;
     const KEY_EVENT_RECORD = extern struct {
@@ -53,7 +51,6 @@ const RawState = struct {
     active: std.atomic.Value(bool) = .init(false),
     saved: if (has_termios) std.posix.termios else u32 = undefined,
     raw: if (has_termios) std.posix.termios else u32 = undefined,
-    saved_cp: u32 = 0,
     tstp_prev: if (has_termios) std.posix.Sigaction else void = undefined,
     tstp_set: bool = false,
 };
@@ -112,7 +109,6 @@ fn rawConsoleHandler(kind: u32) callconv(.winapi) std.os.windows.BOOL {
         // A `Trap` catches Ctrl-C and Ctrl-Break: the program goes on, in raw mode.
         if (kind <= 1 and os.trapCatches(0)) return .FALSE;
         _ = win.SetConsoleMode(stdinHandle(), raw_state.saved);
-        if (raw_state.saved_cp != 0) _ = win.SetConsoleCP(raw_state.saved_cp);
     }
     return .FALSE;
 }
@@ -169,10 +165,8 @@ fn rawEnter(signals: bool) bool {
         if (signals) r |= win.ENABLE_PROCESSED_INPUT;
         raw_state.saved = mode;
         raw_state.raw = r;
-        raw_state.saved_cp = win.GetConsoleCP();
         if (!win.SetConsoleMode(h, r).toBool()) return false;
         raw_state.active.store(true, .release);
-        _ = win.SetConsoleCP(65001);
         _ = win.SetConsoleCtrlHandler(rawConsoleHandler, .TRUE);
         return true;
     } else {
@@ -200,7 +194,6 @@ fn rawLeave() void {
         rawRestoreSignals();
     } else if (comptime is_windows) {
         _ = win.SetConsoleMode(h, raw_state.saved);
-        if (raw_state.saved_cp != 0) _ = win.SetConsoleCP(raw_state.saved_cp);
         _ = win.SetConsoleCtrlHandler(rawConsoleHandler, .FALSE);
     }
 }

@@ -57,10 +57,21 @@ CSI · SS3 수열, `ESC x`는 Alt, 0x01–0x1a는 Ctrl, 홀로 온 `ESC`는 짧�
    홀로 온 `ESC`(또는 끝나지 않은 수열)는 50 ms 더 기다린다. 그동안 스레드가 기다린다(fiber에서도, 짧다). 처음 바이트는
    fiber에서 `@await_fd`로 기다려 다른 fiber를 막지 않는다.
 8. Windows는 콘솔 모드에서 `ENABLE_LINE_INPUT` · `ENABLE_ECHO_INPUT`을 끄고 `ENABLE_VIRTUAL_TERMINAL_INPUT`을 켠다.
-   그러면 콘솔이 같은 VT 수열을 바이트로 주므로 해석이 하나다. 입력 코드 페이지는 그동안 UTF-8(65001)이다.
+   그러면 콘솔이 같은 VT 수열을 바이트로 주므로 해석이 하나다. 입력 코드 페이지는 바꾸지 않는다: 콘솔은 `ReadConsoleW`로
+   읽으므로 상관이 없고, 콘솔 전체의 상태라 비정상 종료 때 부모 셸에 남는다(처음에는 65001로 두었다가 Fable 리뷰로 뺐다).
    `signals`는 `ENABLE_PROCESSED_INPUT`이다. ESC 대기는 `WaitForSingleObject`이고, 키 뗌 · 포커스 · 크기 같은 문자 없는
    이벤트로 풀리면 그것을 `ReadConsoleInputW`로 버리고 남은 시간을 다시 기다린다(그러지 않으면 `ReadFile`이 다음 키까지
-   막힌다). Windows PC에서 확인할 것: 한글 입력(65001에서 `ReadFile`이 비 ASCII를 NUL로 주던 옛 conhost가 있었다).
+   막힌다). 콘솔은 `ReadConsoleW`로 읽으므로(`project_std_stdin.md` 한계) 옛 conhost의 65001 `ReadFile` 문제와 상관이
+   없다. 전에는 raw 모드의 이모지가 U+FFFD 키 둘이었다.
+   Windows PC에서 확인(2027-01-02): 진짜 conhost 창에 `WriteConsoleInputW`로 키보드 · IME와 같은 키 이벤트(누름과 뗌,
+   한글은 `VK_PACKET`, 이모지는 서로게이트 둘)를 넣었고, ConPTY(`os.Pty`)로 VT 바이트도 쳤다. 화살표 · Ctrl+화살표 ·
+   F키 · Alt · Tab · Backspace · 한글 · 이모지, 홀로 온 Esc(다음 키 전에 `escape`가 나옴), 끝 · `os.exit` · panic · Ctrl-C ·
+   Trap 순서 둘 뒤 콘솔 모드와 입력 코드 페이지 복구, `nosig`, `os.input` 뒤 버퍼 공유, `select` · `confirm`(화면 버퍼와
+   커서 확인), `select` 중 키보드 Ctrl-C(목록 지움, 커서 보임, 130). 고친 것: `os.input`이 친 한글을 CP949 바이트로
+   읽었다(위). 남는 것: 바깥에서 온 콘솔 이벤트(Ctrl-Break, `GenerateConsoleCtrlEvent`)는 `select` 중에도 키가 아니라
+   콘솔 핸들러로 가서, 모드는 되돌지만 목록과 숨긴 커서가 남는다(POSIX의 SIGTERM과 같다). Windows의 `select`는
+   Ctrl-C 뒤 자기에게 SIGINT를 보낼 수 없어 `os.Trap`이 있어도 130으로 끝난다. `keys.cy`의 Windows 절은 ConPTY로 VT 키 ·
+   한글 · Esc, `os.input`의 한글, 프롬프트와 raw의 Ctrl-C, `nosig`를 본다.
 9. 같은 단계에서 그 위에 `term.select(prompt, items) -> !?int`(화살표 · j/k · Enter · Esc), `term.confirm(prompt) -> !bool`.
    stdin이 터미널이 아니면 `select`는 줄 번호(또는 항목 글)를, `confirm`은 `y`/`n` 줄을 읽는다. 둘 다 stderr에
    그린다(fzf처럼, `$(...)`이 stdout만 받게). `select`는 한 번에 10개까지 보이고 스크롤한다. 둘은 `signals: false`로
@@ -68,5 +79,5 @@ CSI · SS3 수열, `ESC x`는 Alt, 0x01–0x1a는 Ctrl, 홀로 온 `ESC`는 짧�
    프롬프트와 항목의 제어 문자는 공백이 된다(줄 수 계산이 맞게).
 10. 시험: 해석은 behavior `modules/term_keys.cy`. 터미널 동작은 `verify.sh` 16단계가 `src/test/stdin/keys.cy`를
     돌리고, 그것이 `os.Pty`로 `keys_child.cy`를 띄워 키를 친다: 이름 · 메아리 없음, 끝 · `os.exit` · panic · Ctrl-C
-    뒤 `stty`로 되돌림 확인, `os.input`과 버퍼 공유, `signals: false`, `select` · `confirm`. POSIX만.
+    뒤 `stty`로 되돌림 확인, `os.input`과 버퍼 공유, `signals: false`, `select` · `confirm`. Windows는 8번 끝의 일부.
 11. 남김: 마우스, 창 크기 바뀜 이벤트(SIGWINCH), bracketed paste, kitty 키보드 규약, 줄 편집(`readline`).

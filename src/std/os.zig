@@ -1696,6 +1696,9 @@ pub fn stdinReadSome(t: *C.Thread, nowait: bool) !ReadSome {
             if (n > 0) break;
         }
     }
+    if (comptime builtin.os.tag == .windows) {
+        if (try consoleReadSome(t, file.handle)) |res| return res;
+    }
     var chunk: [4096]u8 = undefined;
     const n = file.readStreaming(stdx.io(), &.{&chunk}) catch |err| switch (err) {
         error.EndOfStream => return .eof,
@@ -1705,6 +1708,82 @@ pub fn stdinReadSome(t: *C.Thread, nowait: bool) !ReadSome {
     try stdin_buf.pending.appendSlice(stdin_alloc, chunk[0..n]);
     return .data;
 }
+
+/// Windows: reads a console as UTF-16 (`ReadConsoleW`) and keeps it as UTF-8, whatever the input code page of the
+/// console is. A `ReadFile` of a console gives the bytes of that code page, such as CP949 for Korean, which are not
+/// UTF-8 (Rust and Python read a console this way too). `null` when stdin is not a console. A line that starts with
+/// Ctrl-Z is the end of the input, as `ReadFile` has it. Half of a surrogate pair at the end of a read waits for the
+/// other half, and becomes U+FFFD at the end of the input.
+fn consoleReadSome(t: *C.Thread, h: std.os.windows.HANDLE) !?ReadSome {
+    if (comptime builtin.os.tag != .windows) return null;
+    var mode: u32 = 0;
+    if (!win_console.GetConsoleMode(h, &mode).toBool()) return null;
+    const line_input = mode & 0x0002 != 0;
+    var wbuf: [2048]u16 = undefined;
+    while (true) {
+        var start: usize = 0;
+        if (console_high) |hi| {
+            wbuf[0] = hi;
+            start = 1;
+        }
+        var got: u32 = 0;
+        win_console.SetLastError(0);
+        if (!win_console.ReadConsoleW(h, wbuf[start..].ptr, @intCast(wbuf.len - start), &got, null).toBool()) {
+            return error.Unexpected;
+        }
+        if (got == 0) {
+            // Ctrl-C at the prompt ends the read with nothing (`ERROR_OPERATION_ABORTED`). It is not the end of the
+            // input: the console handler ends the program meanwhile, or an `os.Trap` takes the Ctrl-C and the prompt
+            // reads on, as Rust does.
+            if (win_console.GetLastError() == 995) {
+                if (C.thread_interrupted(t)) return .interrupted;
+                continue;
+            }
+            if (console_high != null) {
+                console_high = null;
+                try stdin_buf.pending.appendSlice(stdin_alloc, "\u{fffd}");
+                return .data;
+            }
+            return .eof;
+        }
+        console_high = null;
+        var units = wbuf[0 .. start + got];
+        if (line_input and units[0] == 0x1a) return .eof;
+        if (std.unicode.utf16IsHighSurrogate(units[units.len - 1])) {
+            console_high = units[units.len - 1];
+            units = units[0 .. units.len - 1];
+            // Only the half came: the other half is read first.
+            if (units.len == 0) continue;
+        }
+        // Each unit is at most 3 bytes, and a pair of them 4. A lone half becomes U+FFFD.
+        var out: [wbuf.len * 3]u8 = undefined;
+        var len: usize = 0;
+        var i: usize = 0;
+        while (i < units.len) : (i += 1) {
+            const u = units[i];
+            var cp: u21 = u;
+            if (std.unicode.utf16IsHighSurrogate(u) and i + 1 < units.len and std.unicode.utf16IsLowSurrogate(units[i + 1])) {
+                cp = 0x10000 + ((@as(u21, u) - 0xd800) << 10) + (units[i + 1] - 0xdc00);
+                i += 1;
+            } else if (std.unicode.utf16IsHighSurrogate(u) or std.unicode.utf16IsLowSurrogate(u)) {
+                cp = 0xfffd;
+            }
+            len += std.unicode.utf8Encode(cp, out[len..]) catch unreachable;
+        }
+        try stdin_buf.pending.appendSlice(stdin_alloc, out[0..len]);
+        return .data;
+    }
+}
+
+/// The high half of a surrogate pair that ended a console read (`consoleReadSome`). The caller holds the stdin lock.
+var console_high: ?u16 = null;
+
+const win_console = struct {
+    extern "kernel32" fn GetConsoleMode(h: std.os.windows.HANDLE, mode: *u32) callconv(.winapi) std.os.windows.BOOL;
+    extern "kernel32" fn ReadConsoleW(h: std.os.windows.HANDLE, buf: [*]u16, n: u32, got: *u32, control: ?*anyopaque) callconv(.winapi) std.os.windows.BOOL;
+    extern "kernel32" fn GetLastError() callconv(.winapi) u32;
+    extern "kernel32" fn SetLastError(code: u32) callconv(.winapi) void;
+};
 
 /// Removes the first `n` bytes of `pending`.
 pub fn stdinDrop(n: usize) void {

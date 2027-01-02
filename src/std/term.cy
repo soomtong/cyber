@@ -923,9 +923,10 @@ fn read_key(opts RawOptions) -> KeyError!?Key:
 --| of the input) or `items` is empty. At a terminal, the list is drawn on stderr, so that `$(cyber pick.cy)` takes
 --| only what the program prints: the arrow keys, `j` and `k`, Tab, Home, End and the page keys move, and Enter picks.
 --| Afterwards the list goes away and the line of `prompt` shows the choice. Ctrl-C clears the list and then sends
---| SIGINT to the program, which ends it unless an `os.Trap` catches it; then `select` returns `none`. When stdin or
---| stderr is not a terminal, the items are listed with numbers and a line is read: the text of an item or a number
---| from 1, and `none` for another line.
+--| SIGINT to the program, which ends it unless an `os.Trap` catches it; then `select` returns `none`. On Windows, where
+--| a process cannot send it to itself, the program ends with 130 even with a `Trap`. When stdin or stderr is not a
+--| terminal, the items are listed with numbers and a line is read: the text of an item or a number from 1, and `none`
+--| for another line.
 --| ```cy
 --| i := term.select('Deploy to?', {'staging', 'production'})! ?else return
 --| ```

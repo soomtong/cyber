@@ -115,7 +115,8 @@ with most keys that are not letters: `'A'` is Shift-A, and Ctrl-1 comes as `'1'`
 a paste come as sequences that `read` leaves out.
 
 Ctrl-C in `select` or `confirm` clears the menu and shows the cursor, and then sends SIGINT to the program, which
-ends it unless an `os.Trap` catches it. A panic while `select` runs leaves the cursor hidden; `term.show_cursor()`
+ends it unless an `os.Trap` catches it. On Windows a process cannot send SIGINT to itself, so the program
+ends with 130 there even with a `Trap`. A panic while `select` runs leaves the cursor hidden; `term.show_cursor()`
 shows it again.
 
 ## Real programs

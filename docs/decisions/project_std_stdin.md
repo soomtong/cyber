@@ -91,6 +91,12 @@
 ## 한계
 
 - 기다리는 동안의 중단은 POSIX에서만 된다. CLI에 중단을 보낼 길이 없어 실행으로 확인하지 못했다.
-- Windows 콘솔의 줄은 콘솔 코드 페이지 바이트다(`ReadFile`). UTF-8이 아닌 코드 페이지에서는 한글이 깨질 수 있다.
-  `ReadConsoleW`로 바꾸는 것은 실행 확인이 필요해 하지 않았다.
+- (2027-01-02 풀림) Windows 콘솔의 줄은 콘솔 코드 페이지 바이트였다(`ReadFile`). 한국어 Windows(CP949)에서 친 한글이
+  UTF-8이 아닌 바이트로 왔다. 이제 stdin이 콘솔이면 `ReadConsoleW`로 UTF-16을 읽어 UTF-8로 둔다(`consoleReadSome`,
+  Rust · Python과 같다). Ctrl-Z로 시작하는 줄은 전처럼 입력 끝이고, 읽기 끝에 걸린 서로게이트 반쪽은 다음 읽기를 기다린다.
+  프롬프트의 Ctrl-C는 `ReadConsoleW`가 0글자와 `ERROR_OPERATION_ABORTED`로 끝내는데, 입력 끝이 아니다. Rust처럼 다시
+  읽어서, 콘솔 핸들러가 프로그램을 끝내거나 `os.Trap`이 잡으면 치던 줄을 버리고 프롬프트가 이어진다(Fable 리뷰: 처음에는
+  입력 끝으로 보아 `?else` 기본값으로 스크립트가 이어졌다. `ReadFile` 때는 `error.Unexpected`였다). 읽기 실패는 오류다.
+  파이프 · 파일은 그대로 `ReadFile`이다. Windows PC의 conhost 창에서 한글 · 이모지 · Backspace 편집 · `read_password`를
+  확인했다.
 - wasm에서 `File.write`(`os.stdout().write`)는 전처럼 C FFI가 없어 panic한다. 출력은 `print` · `eprint`로 한다.

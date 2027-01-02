@@ -334,6 +334,10 @@
 
 ## 수정
 
+- Windows 콘솔에서 `os.input` · `os.read_line` · `os.read_password`가 친 한글을 콘솔 코드 페이지(한국어 Windows는
+  CP949)의 바이트로 읽어 UTF-8이 아닌 문자열이 됐다. 이제 콘솔은 `ReadConsoleW`로 읽어 코드 페이지와 상관없이 UTF-8이다.
+  이모지도 된다(`term.raw`의 이모지도 전에는 U+FFFD 키 둘이었다). Ctrl-Z와 Enter는 전처럼 입력 끝이다. 프롬프트의 Ctrl-C는
+  프로그램을 끝내고, `os.Trap`이 있으면 치던 줄을 버리고 같은 프롬프트가 이어진다. 전에는 'error.Unexpected'였다.
 - 빌림 지역에 자기 빌림에서 나온 값을 다시 대입하면(`r = idi(r)`, `s = s[0..1]`, `r = r`) 빌림 검사가 주인을 잃어 그 뒤의
   `xs = {}`를 받아들였고, 해제된 메모리를 읽었다(N-370). 이제 지역은 전에 빌린 것을 계속 빌려 'This needs exclusive access
   to `xs`, but another borrow of it is alive.' 오류가 난다.

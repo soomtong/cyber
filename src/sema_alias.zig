@@ -782,7 +782,9 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
         if (b.ex) continue;
         for (b.ranges.items) |*r| {
             const slice = r.slice orelse continue;
-            if (!exclusiveLeads(c, set.borrows.items, slice.type)) continue;
+            // What a `scope` call returns can point into an inner list whose type the slice does not tell.
+            const inner = b.scope_inner and r.first and r.target != null and exclusiveLeads(c, set.borrows.items, b.target_t);
+            if (!inner and !exclusiveLeads(c, set.borrows.items, slice.type)) continue;
             // A mark that starts before the code of an earlier argument would forbid changes that are allowed there.
             if (!steadyPath(c, b.after_code, slice)) continue;
             const kind = try readyRange(c, b, r);
@@ -877,6 +879,10 @@ const ArgBorrow = struct {
     /// where the last such argument ends.
     after_code: ?CodeEnd = null,
     ranges: std.ArrayListUnmanaged(ArgRange) = .empty,
+    /// The borrow is what a `scope` call returns, which can point into a list inside an element of a list that it is
+    /// lent (`usr(first(o), p)`, `scopeResultCalls`). Its target is marked while the call runs when an exclusive
+    /// argument can lead to such a list (N-370).
+    scope_inner: bool = false,
 };
 
 /// The entries of `ir.Buffer.local_writes` and `borrow_roots` that expressions which run code of the program added. The
@@ -966,6 +972,7 @@ fn collectArgBorrows(c: *cy.Chunk, set: *ArgBorrows, expr: *ir.Expr, node: *ast.
             var b = ArgBorrow{ .ex = expr.type.info.ex_borrow, .node = node, .target_t = target_t, .early = early };
             errdefer b.ranges.deinit(c.alloc);
             try addCallRanges(c, &b, expr, depth);
+            b.scope_inner = try reachesInner(c, expr);
             return set.add(c, &b);
         },
         .field, .deref, .unwrap_nz => {
@@ -979,6 +986,7 @@ fn collectArgBorrows(c: *cy.Chunk, set: *ArgBorrows, expr: *ir.Expr, node: *ast.
                 var b = ArgBorrow{ .ex = expr.type.info.ex_borrow, .node = node, .target_t = target_t, .early = early };
                 errdefer b.ranges.deinit(c.alloc);
                 try addCallRanges(c, &b, call, depth);
+                b.scope_inner = try reachesInner(c, expr);
                 return set.add(c, &b);
             }
         },
@@ -993,6 +1001,16 @@ fn collectArgBorrows(c: *cy.Chunk, set: *ArgBorrows, expr: *ir.Expr, node: *ast.
     try set.add(c, &b);
     const target = try derefOf(c, expr, node);
     return collectHeldBorrows(c, set, target, node, b.ex, depth + 1);
+}
+
+/// Whether the borrow `expr` can be what a `scope` call returns from a list inside an element of a list that it is lent
+/// (`scopeResultCalls`).
+fn reachesInner(c: *cy.Chunk, expr: *ir.Expr) !bool {
+    if (!isBorrowType(expr.type)) return false;
+    var found: ScopeResults = .{};
+    defer found.deinit(c.alloc);
+    try scopeResultCalls(c, expr, expr.type, false, 0, &found);
+    return found.calls.items.len > 0 or (found.unjudged and found.passed.items.len > 0);
 }
 
 /// Adds the borrows of the value `init`, which a statement before the call stored in the place `at`. The place gives

@@ -789,6 +789,17 @@ fn checkArgBorrows(c: *cy.Chunk, params: []const sema.FuncParam, args: []*ir.Exp
     if (outer != null) return true;
     for (set.borrows.items) |*b| {
         if (b.ex) continue;
+        // The value of a branch is in its hidden local, which points to what the branch that ran gave: its target is
+        // marked (N-372).
+        if (b.branch and b.scope_inner and exclusiveLeads(c, set.borrows.items, b.target_t)) {
+            if (b.ptr) |ptr| {
+                c.mark_unchecked = true;
+                defer c.mark_unchecked = false;
+                const id = try mark(c, try derefOf(c, ptr, b.node), false, b.node, .initTemp());
+                try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+                continue;
+            }
+        }
         for (b.ranges.items) |*r| {
             const slice = r.slice orelse continue;
             // What a `scope` call returns can point into an inner list whose type the slice does not tell.
@@ -1103,6 +1114,8 @@ fn collectBranch(c: *cy.Chunk, set: *ArgBorrows, local: *ir.Expr, node: *ast.Nod
         } else try addPlaceRanges(c, &b, p.place, true);
     }
     if (is_borrow) try setPointer(c, &b, local);
+    // A branch that gives what a `scope` call returns out of an inner list (`if (c) first(o) else first(o)`, N-372).
+    if (is_borrow) b.scope_inner = try reachesInner(c, local);
     try set.add(c, &b);
     if (!is_borrow) try collectHeldBorrows(c, set, local, node, true, depth + 1);
 }

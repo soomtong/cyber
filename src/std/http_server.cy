@@ -228,8 +228,33 @@ type Response:
     --| connection. The server writes `Connection: Upgrade`; the handler gives `Upgrade`. An HTTP/1.0 request gets 400
     --| instead. `websocket.upgrade` makes such a response. The function runs on the server thread also in
     --| `serve_parallel`, so its panic ends the server, and when the server stops it is cancelled after
-    --| `Options.shutdown_timeout`.
-    takeover ?Func[fn(sink net.Conn, []byte) -> !void] = none
+    --| `Options.shutdown_timeout`. Its `Takeover` tells it that the server stops, so that it can end first.
+    takeover ?Func[fn(sink net.Conn, []byte, Takeover) -> !void] = none
+
+--| What the function of `Response.takeover` gets with the connection: a way to learn that the server stops.
+--| `websocket.upgrade` closes its WebSocket with 1001 (Going Away) then.
+type Takeover:
+    -server ^Server
+    -id     int
+
+--| Whether the server is stopping.
+fn (&Takeover) stopping() -> bool:
+    return self.server.stopping
+
+--| Calls `f` when the server starts to stop, in a fiber of its own, and soon when it is stopping already. A later
+--| call replaces `f`. The function should not wait for long: it is cancelled with the others after
+--| `Options.shutdown_timeout`. It is not called once the function of `takeover` returned, and not when the fiber of
+--| `serve` is cancelled instead of stopped.
+fn (&Takeover) on_stop(f Func[fn() -> void]):
+    s := self.server
+    s.stop_hooks[self.id] = f
+    if s.stopping:
+        s.group.start(run_hook, {s, self.id})
+
+-- Calls the function of the takeover `id`, unless the takeover returned (and took it away) since the fiber started.
+-fn run_hook(s ^Server, id int) -> void:
+    f := s.stop_hooks.get(id) ?else return
+    f()
 
 --| The body of a response that `Response.stream` writes. Each `write` goes out at once as a chunk, within
 --| `Options.write_timeout`. A write fails when the client left, and the function should return that error.
@@ -447,6 +472,7 @@ fn (&Ending) @deinit():
     for s.clients.values() |c|:
         c.conn.close()
     s.clients = {}
+    s.stop_hooks = {}
     s.slot = none
     -- The scope and its fibers refer to the server and the server to the scope.
     s.group = ^Scope.new()
@@ -476,6 +502,9 @@ fn (&Ending) @deinit():
     running  int = 0
     -- Set while `accept_all` waits for a connection to end.
     slot     ?FutureResolver[void] = none
+    -- The functions that `Takeover.on_stop` gave, by the id of their takeover.
+    stop_hooks Map[int, Func[fn() -> void]] = {}
+    next_takeover int = 0
     -- The `Date` header of the second `date_sec`.
     date     str = ''
     date_sec int = -1
@@ -533,6 +562,9 @@ fn (&Ending) @deinit():
     if s.slot |slot|:
         s.slot = none
         slot.complete()
+    -- Each in its own fiber, so that one that waits does not hold the others or the deadline.
+    for s.stop_hooks.keys() |id|:
+        s.group.start(run_hook, {s, id})
     s.group.cancel_after(s.opts.shutdown_timeout)
 
 -fn wait_reason(s ^Server):
@@ -582,7 +614,12 @@ fn (&Ending) @deinit():
             conn := c.conn.take()
             pending := c.pending
             c.pending = {}
-            take(move conn, pending) !else |err|:
+            id := s.next_takeover
+            s.next_takeover += 1
+            res_take := take(move conn, pending, Takeover{server: s, id: id})
+            if s.stop_hooks.contains(id):
+                s.stop_hooks.remove(id)
+            res_take !else |err|:
                 log('%{name}: %{str(err).escape()}')
             return
         if res.stream |stream|:

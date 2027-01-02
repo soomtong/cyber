@@ -33,6 +33,8 @@ test.assert(crypto.verify(.ed25519, pair.public, 'release', pair.sign('release')
 | `generate(alg)`, `key_pair(alg, secret)` | A `KeyPair` of `.ed25519` or `.ecdsa_p256`, new or from a saved secret. |
 | `pair.sign(msg)`, `verify(alg, public, msg, sig)` | Signatures of 64 bytes. |
 | `hkdf(alg, ikm, salt, info, length)` | HKDF over `.sha256`, `.sha384` or `.sha512`. |
+| `password_key(pw, salt)`, `password_key(pw, salt, opts)` | A key of 32 bytes for `seal` from a password, by argon2id. |
+| `needs_rehash(stored)`, `needs_rehash(stored, opts)` | Whether a stored hash has another algorithm or other costs than `opts`. |
 
 `cyber doc --api crypto` prints every signature.
 
@@ -47,9 +49,15 @@ not sealed values.
 `seal` unless a protocol fixes the nonce. With `.chacha20_poly1305` and `.aes256_gcm` a random nonce of 12 bytes may
 repeat after about 4 billion values with one key; the default `.xchacha20_poly1305` has 24 bytes and does not.
 
-A key is 32 bytes, and a password is not a key. `password_hash` stores a password but gives no key. The module has no
-function yet that turns a password into a key for `seal`; `hash.pbkdf2` with many rounds does it when a format asks for
-it. `hkdf` is for keys that are already random.
+A key is 32 bytes, and a password is not a key. `password_hash` stores a password but gives no key;
+`password_key(password, salt)` makes one with argon2id. Keep the salt (16 random bytes, at least 8) with what the key
+seals: without it the same password gives another key. Never reuse the salt of a stored `password_hash` of the same
+password: the key is then the hash in that string, and whoever reads the database can open what it sealed. `hkdf` is
+for keys that are already random.
+
+`needs_rehash` compares the algorithm and each cost with `opts`, as PHP's `password_needs_rehash` does: a string of
+higher costs also needs a rehash, to go back to `opts`. argon2i, argon2d and bcrypt strings other than `$2b$` need one
+too. It reads a string as `password_verify` does, and gives `error.Format` where that does.
 
 bcrypt reads only the first 72 bytes of a password, so `password_hash` with `.bcrypt` panics on a longer one.
 `password_verify` reads the first 72 bytes, as other systems do.

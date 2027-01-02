@@ -33,6 +33,8 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "password_hash_", zErrFunc(passwordHash) },
     .{ "password_verify_", zErrFunc(passwordVerify) },
     .{ "hkdf_", zErrFunc(hkdf) },
+    .{ "password_key_", zErrFunc(passwordKey) },
+    .{ "password_info_", zErrFunc(passwordInfo) },
 };
 
 /// The ciphers in the order of the cases of `crypto.Cipher`.
@@ -320,34 +322,34 @@ fn passwordVerify(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
-fn verifyStored(alloc: std.mem.Allocator, stored: []const u8, password: []const u8) !i64 {
-    var buf: [64]u8 = undefined;
-    defer crypto.secureZero(u8, &buf);
+/// A stored password hash that `password_verify_` and `password_info_` read, with the limits of `Limits` checked.
+const Stored = union(enum) {
+    argon2: struct { mode: crypto.pwhash.argon2.Mode, r: Argon2Result },
+    scrypt: ScryptResult,
+    bcrypt: struct { variant: u8, rounds: u6, salt: [crypto.pwhash.bcrypt.salt_length]u8 },
+};
+
+fn parseStored(stored: []const u8) !Stored {
     if (std.mem.startsWith(u8, stored, "$argon2")) {
         const r = try crypto.pwhash.phc_format.deserialize(Argon2Result, stored);
         const mode = std.meta.stringToEnum(crypto.pwhash.argon2.Mode, r.alg_id) orelse return error.Format;
         // A string without a version is of version 16, which `std.crypto` does not compute.
         if (r.alg_version != 19) return error.Format;
         if (!argon2Ok(r.m, r.t, r.p)) return error.Format;
-        const want = r.hash.constSlice();
-        if (want.len < 4) return error.Format;
-        const got = buf[0..want.len];
-        try crypto.pwhash.argon2.kdf(alloc, got, password, r.salt.constSlice(), .{ .t = r.t, .m = r.m, .p = r.p }, mode, stdx.io());
-        return @intFromBool(ctEql(got, want));
+        if (r.hash.constSlice().len < 4) return error.Format;
+        return .{ .argon2 = .{ .mode = mode, .r = r } };
     }
     if (std.mem.startsWith(u8, stored, "$scrypt$")) {
         const r = try crypto.pwhash.phc_format.deserialize(ScryptResult, stored);
         if (!std.mem.eql(u8, r.alg_id, "scrypt")) return error.Format;
         if (!scryptOk(r.ln, r.r, r.p)) return error.Format;
-        const want = r.hash.constSlice();
-        if (want.len < 16) return error.Format;
-        const got = buf[0..want.len];
-        try crypto.pwhash.scrypt.kdf(alloc, got, password, r.salt.constSlice(), .{ .ln = r.ln, .r = r.r, .p = r.p });
-        return @intFromBool(ctEql(got, want));
+        if (r.hash.constSlice().len < 16) return error.Format;
+        return .{ .scrypt = r };
     }
     if (stored.len == 60 and stored[0] == '$' and stored[1] == '2' and stored[3] == '$' and stored[6] == '$' and
         (stored[2] == 'a' or stored[2] == 'b' or stored[2] == 'y'))
     {
+        if (!std.ascii.isDigit(stored[4]) or !std.ascii.isDigit(stored[5])) return error.Format;
         const rounds = std.fmt.parseUnsigned(u6, stored[4..6], 10) catch return error.Format;
         if (rounds < Limits.bcrypt_rounds_log_min or rounds > Limits.bcrypt_rounds_log_max) return error.Format;
         const dec = std.base64.Base64Decoder.init(bcrypt_alphabet, null);
@@ -358,18 +360,78 @@ fn verifyStored(alloc: std.mem.Allocator, stored: []const u8, password: []const 
         salt_str[21] = bcrypt_alphabet[last & 0x30];
         var salt: [crypto.pwhash.bcrypt.salt_length]u8 = undefined;
         dec.decode(&salt, &salt_str) catch return error.Format;
-        var out: [60]u8 = undefined;
-        defer crypto.secureZero(u8, &out);
-        // Other systems read only the first 72 bytes of a password, so a hash that they made verifies here.
-        const s = try crypto.pwhash.bcrypt.strHashWithSalt(password, .{
-            .params = .{ .rounds_log = rounds, .silently_truncate_password = true },
-            .encoding = .crypt,
-        }, &out, salt);
-        // `$2a$`, `$2b$` and `$2y$` compute the same for passwords of at most 72 bytes. The rounds and the salt
-        // were read from `stored`, so only the hash after them is compared.
-        return @intFromBool(ctEql(s[29..], stored[29..]));
+        for (stored[29..]) |ch| {
+            if (std.mem.indexOfScalar(u8, &bcrypt_alphabet, ch) == null) return error.Format;
+        }
+        return .{ .bcrypt = .{ .variant = stored[2], .rounds = rounds, .salt = salt } };
     }
     return error.Format;
+}
+
+fn verifyStored(alloc: std.mem.Allocator, stored: []const u8, password: []const u8) !i64 {
+    var buf: [64]u8 = undefined;
+    defer crypto.secureZero(u8, &buf);
+    switch (try parseStored(stored)) {
+        .argon2 => |a| {
+            const r = a.r;
+            const want = r.hash.constSlice();
+            const got = buf[0..want.len];
+            try crypto.pwhash.argon2.kdf(alloc, got, password, r.salt.constSlice(), .{ .t = r.t, .m = r.m, .p = r.p }, a.mode, stdx.io());
+            return @intFromBool(ctEql(got, want));
+        },
+        .scrypt => |r| {
+            const want = r.hash.constSlice();
+            const got = buf[0..want.len];
+            try crypto.pwhash.scrypt.kdf(alloc, got, password, r.salt.constSlice(), .{ .ln = r.ln, .r = r.r, .p = r.p });
+            return @intFromBool(ctEql(got, want));
+        },
+        .bcrypt => |b| {
+            var out: [60]u8 = undefined;
+            defer crypto.secureZero(u8, &out);
+            // Other systems read only the first 72 bytes of a password, so a hash that they made verifies here.
+            const s = try crypto.pwhash.bcrypt.strHashWithSalt(password, .{
+                .params = .{ .rounds_log = b.rounds, .silently_truncate_password = true },
+                .encoding = .crypt,
+            }, &out, b.salt);
+            // `$2a$`, `$2b$` and `$2y$` compute the same for passwords of at most 72 bytes. The rounds and the salt
+            // were read from `stored`, so only the hash after them is compared.
+            return @intFromBool(ctEql(s[29..], stored[29..]));
+        },
+    }
+}
+
+/// `fn password_info_(stored str, out [&]int) -> int`: what `stored` was made with, for `needs_rehash`: 0 for
+/// argon2id (`out` gets m, t, p), 1 for bcrypt `$2b$` (the log2 of the rounds), 2 for scrypt (ln, r, p), 3 for the
+/// other variants (argon2i, argon2d, `$2a$`, `$2y$`), and -1 for a string that `password_verify_` cannot read.
+fn passwordInfo(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(i64);
+    const stored = t.param(cy.heap.Str).slice();
+    const out = t.param(cy.heap.Span).items(i64);
+    if (out.len != 3) return error.BadLength;
+    @memset(out, 0);
+    const info = parseStored(stored) catch {
+        ret.* = -1;
+        return C.RetOk;
+    };
+    ret.* = switch (info) {
+        .argon2 => |a| blk: {
+            out[0] = a.r.m;
+            out[1] = a.r.t;
+            out[2] = a.r.p;
+            break :blk if (a.mode == .argon2id) 0 else 3;
+        },
+        .bcrypt => |b| blk: {
+            out[0] = b.rounds;
+            break :blk if (b.variant == 'b') 1 else 3;
+        },
+        .scrypt => |r| blk: {
+            out[0] = r.ln;
+            out[1] = r.r;
+            out[2] = r.p;
+            break :blk 2;
+        },
+    };
+    return C.RetOk;
 }
 
 /// The hashes of HKDF in the order of the cases of `hash.Algorithm` that have one.
@@ -378,6 +440,26 @@ const HkdfAlgs = [_]struct { i64, type }{
     .{ 4, crypto.hash.sha2.Sha384 },
     .{ 5, crypto.hash.sha2.Sha512 },
 };
+
+/// `fn password_key_(password str, salt [&]byte, t int, m int, p int, out [&]byte)`: the raw argon2id of `password`
+/// and `salt` with `t` passes, `m` KiB and `p` lanes, filling `out` (`crypto.cy` checks the costs and the lengths).
+fn passwordKey(t: *cy.Thread) anyerror!C.Ret {
+    const password = t.param(cy.heap.Str).slice();
+    const salt = t.param(cy.heap.Span).items(u8);
+    const passes = t.param(i64);
+    const mem = t.param(i64);
+    const lanes = t.param(i64);
+    const out = t.param(cy.heap.Span).items(u8);
+    if (passes < 0 or mem < 0 or lanes < 0) return error.BadCost;
+    if (!argon2Ok(@intCast(mem), @intCast(passes), @intCast(lanes))) return error.BadCost;
+    if (salt.len < 8 or out.len != 32) return error.BadLength;
+    try crypto.pwhash.argon2.kdf(t.alloc, out, password, salt, .{
+        .t = @intCast(passes),
+        .m = @intCast(mem),
+        .p = @intCast(lanes),
+    }, .argon2id, stdx.io());
+    return C.RetOk;
+}
 
 /// `fn hkdf_(alg int, ikm [&]byte, salt [&]byte, info [&]byte, out [&]byte)`: HKDF of RFC 5869 over SHA-256,
 /// SHA-384 or SHA-512 (`alg` is the case of `hash.Algorithm`), filling `out`.

@@ -22,7 +22,7 @@ fn forever(w &&http_server.Stream) -> !void:
         time.sleep(time.millis(5))
 
 -- Echoes what comes after the head, the bytes that came with the request first.
-fn echo(sink conn net.Conn, pending []byte) -> !void:
+fn echo(sink conn net.Conn, pending []byte, stop http_server.Takeover) -> !void:
     conn.write('got:')!
     conn.write(pending.span())!
     buf := []byte(100, 0)

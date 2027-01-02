@@ -88,7 +88,9 @@ with 1000, and when it fails while the connection is open, with 1011 and a line 
 frame without a mask closes the connection with 1002. A request that is not a WebSocket request gets 400, one of
 another version 426, and one with an `Origin` of another site 403 unless `origins` lists it. `send` takes
 `write_timeout` (30 s) at most. The handler runs on the server thread also in `serve_parallel`, so its panic ends the
-server, and when the server stops an open WebSocket is dropped after `shutdown_timeout`.
+server. When the server stops, it closes each open WebSocket with 1001 (Going Away): a `recv` that waits gets
+`none` once the client answers, and a `send` is `error.Closed`, which ends the handler without a log line. A
+handler that waits for something else is cancelled after `shutdown_timeout`.
 
 The headers that the handshake sets (`Host`, `Upgrade`, `Connection`, `Sec-WebSocket-*`) cannot be in
 `Options.headers`. The user and password of the URL become `Authorization: Basic`.

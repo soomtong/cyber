@@ -42,7 +42,7 @@ scope |s|:
 | `serve(listener, handler, opts)` | Runs handlers as fibers on one thread. They can share state without locks. |
 | `serve_parallel(listener, handler, opts)` | Runs each handler on a thread. For work that computes or may panic. |
 | `Request` | `method`, `path`, `query`, `headers`, `body`, `remote` (the client's address), `header(name)`, `text()`, `cookie(name)`, `cookies()`. |
-| `Response` | `status` (200), `headers`, `body` (bytes), `cookies`, `set_cookie(cookie)`, `delete_cookie(name)`, `stream`, `takeover`. |
+| `Response` | `status` (200), `headers`, `body` (bytes), `cookies`, `set_cookie(cookie)`, `delete_cookie(name)`, `stream`, `takeover` (`fn(conn, pending, Takeover)`). |
 | `events(fn)`, `Stream`, `Event` | Server-sent events: `w.event(data)`, `w.event(Event{data, event, id, retry})`, `w.comment(text)`, `w.write(bytes)`, `w.stopping()`. |
 | `Cookie`, `SameSite` | A cookie to set: `name`, `value`, `path`, `domain`, `max_age`, `secure`, `http_only`, `same_site`. |
 | `csrf_token(secret, session)`, `csrf_verify(token, secret, session)` | A signed token against cross-site request forgery. |
@@ -92,7 +92,8 @@ also in `serve_parallel`. `events(fn)` is one of server-sent events. A write fai
 error, and the server does not log it. A `HEAD` request gets the head alone. An event `id` or `event` with a line
 break is `error.InvalidArgument`. The function runs on the server thread also in `serve_parallel`, so its panic ends
 the server. For a WebSocket, use `websocket.upgrade`,
-which answers with 101 and `takeover`.
+which answers with 101 and `takeover`. A `takeover` function gets a `Takeover` with the connection:
+`stopping()`, and `on_stop(fn)`, which the server calls in a fiber of its own when it starts to stop.
 
 `'127.0.0.1'` takes connections from this computer only. `'0.0.0.0'` exposes the server to the network, and nothing
 checks who is calling unless the handler does.

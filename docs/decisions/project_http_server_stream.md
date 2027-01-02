@@ -48,8 +48,15 @@
    `TooLarge` · `TimedOut` · `ConnectionReset` · `BrokenPipe`)일 때만 삼키고, 나머지는 1011로 닫고 로그에 남긴다. 의존 방향은 `websocket` → `http_server`다
    (`http_server`가 `tls` · `url`을 끌어오지 않게).
 7. 긴 연결도 `max_connections`에 들고, 서버를 멈추면 `shutdown_timeout` 뒤 그 fiber가 취소된다. `idle_timeout`은 걸지
-   않는다(WebSocket은 `set_timeout`, SSE는 쓰기 실패로 끊김을 안다). 멈출 때 열린 WebSocket은 close 프레임 없이
-   `shutdown_timeout` 뒤에 끊긴다. 1001로 닫으려면 takeover 함수에 멈춤 신호를 넘겨야 하는데, `recv`가 소켓에서
-   기다리는 동안 깨울 길이 먼저 필요해 미룬다. SSE는 `Stream.stopping()`으로 먼저 끝낼 수 있다.
+   않는다(WebSocket은 `set_timeout`, SSE는 쓰기 실패로 끊김을 안다). SSE는 `Stream.stopping()`으로 먼저 끝낼 수 있다.
+   멈출 때 열린 WebSocket은 1001로 닫는다(2027-01-02). `recv`가 소켓에서 기다리는 fiber를 깨우는 대신, 멈추는 쪽이
+   close 프레임을 보내고 클라이언트의 답이 그 `recv`를 깨운다(Go `Server.RegisterOnShutdown`과 같은 꼴):
+   - takeover 함수는 셋째 인자 `Takeover`(`stopping()`, `on_stop(fn)`)를 받는다. 서버는 멈출 때 등록된 함수마다 따로
+     fiber를 띄운다(하나가 쓰기에서 기다려도 다른 것과 `cancel_after`를 막지 않게). takeover가 끝나면 지운다.
+   - 핸들러가 `&&WebSocket`을 내내 빌리고 있어 다른 fiber는 그 값에 `&&` 메서드를 못 부른다(실행 시 빌림 검사). 그래서
+     소켓과 공유 표시(`writing` · `going` · `sent` · `done`)를 따로 힙 값 `Link`에 두고 멈춤 fiber는 그것만 만진다.
+   - 다른 fiber가 프레임을 쓰는 중이면(`send` · pong이 큰 쓰기에서 기다림) `going`만 세우고, 그 쓰기가 끝난 뒤 그
+     fiber가 1001을 보낸다. 프레임 중간에 끼어들지 않는다. `sent`를 쓰기 전에 세워 그 뒤 handler의 프레임이 나가지 않는다.
+   - 1001 뒤 `send`의 `error.Closed`로 끝난 handler는 실패로 보지 않고(로그 없음) 클라이언트의 답을 2초까지 기다린다.
 8. 하지 않는 것: 요청 본문 스트리밍(chunked 요청은 여전히 501), 응답 압축, HTTP/2.
 9. `recv`의 자동 pong은 `recv` 대기와 따로 2초다(대기가 이미 지났어도 버퍼의 ping에 답하다 연결을 죽이지 않게).

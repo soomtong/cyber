@@ -391,4 +391,79 @@ hl := net.listen('127.0.0.1', 0)!
 stop := spawn run_ws_client(hl.port())
 http_server.serve(move hl, handle, {stop: stop})!
 
+-- A server that stops closes its WebSockets with 1001, and does not wait for `shutdown_timeout`: the `recv` of each
+-- handler gets the answer of the client. A handler that only sends gets `error.Closed`. A frame that is being written
+-- goes out whole before the close frame, and a client that does not answer loses the connection after 2 seconds.
+fn pusher(ws &&websocket.WebSocket) -> !void:
+    ws.send('hello')!
+    while true:
+        time.sleep(time.millis(20))
+        ws.send('tick') !else |err|:
+            return err
+    return
+
+const Big = 32 << 20
+
+fn big_sender(ws &&websocket.WebSocket) -> !void:
+    ws.send('hello')!
+    ws.send('y'.repeat(Big))!
+    while ws.recv()! |_m|:
+        pass
+
+fn stopping(stop ^FutureResolver[void]) -> http_server.Handler:
+    return fn(req &http_server.Request) -> !http_server.Response:
+        switch req.path:
+            case '/stop':
+                if !stop.is_done():
+                    stop.complete()
+                return http_server.text('bye')
+            case '/push': return websocket.upgrade(req, pusher)
+            case '/big': return websocket.upgrade(req, big_sender)
+            else: return websocket.upgrade(req, chat)
+
+fn going_away(port int) -> !str:
+    base := 'ws://127.0.0.1:%{port}'
+    ws := websocket.connect(base + '/ws')!
+    push := websocket.connect(base + '/push')!
+    big := websocket.connect(base + '/big', {max_message: Big})!
+    ws.set_timeout(time.seconds(10))
+    push.set_timeout(time.seconds(10))
+    big.set_timeout(time.seconds(10))
+    _ = ws.recv()!
+    _ = push.recv()!
+    _ = big.recv()!
+    -- A client that reads the hello and then never answers.
+    mute := net.connect('127.0.0.1', port)!
+    mute.set_timeout(time.seconds(10))!
+    mute.write('GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n')!
+    var got []byte = {}
+    buf := []byte(4096, 0)
+    while !str(got).contains('hello '):
+        n := mute.read(buf.span())!
+        got += buf[0..n]
+    conn := net.connect('127.0.0.1', port)!
+    conn.set_timeout(time.seconds(10))!
+    conn.write('GET /stop HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n')!
+    _ = conn.read_all()!
+    res := ''
+    if ws.recv()! == none:
+        res = 'none %{ws.close_code()} %{ws.close_reason()}'
+    while push.recv()! |_m|:
+        pass
+    whole := big.recv()!.?.data.len() == Big
+    after := big.recv()!
+    -- The mute client gets the close frame, and then the end of the connection.
+    rest := mute.read_all()!
+    mute_res := if (rest.len() >= 4 and rest[0] == 0x88 and rest[2] == 0x03 and rest[3] == 0xe9) 'closed' else 'no close'
+    return res + ' / %{push.close_code()} / %{whole} %{after == none} %{big.close_code()} / ' + mute_res
+
+gl := net.listen('127.0.0.1', 0)!
+going := spawn going_away(gl.port())
+gstop := ^FutureResolver.new(void)
+began := time.monotonic()
+http_server.serve(move gl, stopping(gstop), {stop: gstop.future(), shutdown_timeout: time.seconds(20)})!
+t.eq('none 1001 Going Away / 1001 / true true 1001 / closed', going.await()!)
+t.assert(time.monotonic() - began < time.seconds(10))
+
 --cytest: pass

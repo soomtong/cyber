@@ -28,7 +28,7 @@ http_server.serve_parallel(net.listen('127.0.0.1', 0)!, handler, {})!
 --core:8546:20 @spawn[<FuncSig>]:
 --    thread_args := @send_args(thread, &args)
 --                   ^
---http_server:414:6 serve_parallel:
+--http_server:439:6 serve_parallel:
 --    (spawn probe(handler)).await()
 --     ^
 --@MainPath():10:1 main:

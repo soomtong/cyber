@@ -173,6 +173,39 @@ t.assert(format_error('$2b$08$WUQKyBCaKpziCwUXHiMVvu40dYVjkTxtWJlftl0PpjY2BxWSvF
 t.assert(format_error('$scrypt$ln=24,r=8,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc'))
 t.assert(format_error('$scrypt$ln=4,r=8,p=1000$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc'))
 
+-- A key from a password is the raw argon2id that `password_hash` stores: same password, salt and costs. Only to check
+-- the two agree: a program must take a new salt, since this key is the hash in `stored_cheap`.
+cheap := crypto.PasswordOptions{memory: 64, passes: 1}
+stored_cheap := crypto.password_hash('hunter2', cheap)
+phc := stored_cheap.split('$')
+salt := encoding.base64_decode(phc[4])!
+t.eq(encoding.base64_decode(phc[5])!, crypto.password_key('hunter2', salt, cheap))
+pkey := crypto.password_key('hunter2', salt, cheap)
+t.eq(32, pkey.len())
+t.eq(pkey, crypto.password_key('hunter2', salt, cheap))
+t.assert(pkey != crypto.password_key('hunter3', salt, cheap))
+t.eq('top secret', str(crypto.open(pkey, crypto.seal(pkey, 'top secret'))!))
+
+-- Rehash when the algorithm or a cost is not that of the options.
+t.eq(false, crypto.needs_rehash(stored_cheap, cheap)!)
+t.eq(true, crypto.needs_rehash(stored_cheap, {})!)
+t.eq(true, crypto.needs_rehash(stored_cheap, {alg: .bcrypt})!)
+t.eq(false, crypto.needs_rehash('$2b$10$WUQKyBCaKpziCwUXHiMVvu40dYVjkTxtWJlftl0PpjY2BxWSvFIEe', {alg: .bcrypt})!)
+t.eq(true, crypto.needs_rehash('$2b$08$WUQKyBCaKpziCwUXHiMVvu40dYVjkTxtWJlftl0PpjY2BxWSvFIEe', {alg: .bcrypt})!)
+t.eq(true, crypto.needs_rehash('$2y$10$WUQKyBCaKpziCwUXHiMVvu40dYVjkTxtWJlftl0PpjY2BxWSvFIEe', {alg: .bcrypt})!)
+t.eq(false, crypto.needs_rehash('$scrypt$ln=17,r=8,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc', {alg: .scrypt})!)
+t.eq(true, crypto.needs_rehash('$argon2i$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc', {})!)
+t.eq(error.Format, crypto.needs_rehash('hunter2', {}).unwrap_error())
+t.eq(true, crypto.needs_rehash(stored_cheap)!)
+-- What `password_verify` cannot read is `error.Format` here too.
+for {'$argon2id$v=19$m=x,t=2,p=1$c2FsdA$aGFzaA', '$argon2id$v=19$m=19456,t=2,p=1$!!!$???',
+        '$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$', '$argon2id$v=19$m=+19456,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc',
+        '$argon2id$v=19$m=19456,t=2$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc',
+        '$scrypt$ln=17,r=8$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc',
+        '$argon2zzz$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc',
+        '$2b$+9$WUQKyBCaKpziCwUXHiMVvu40dYVjkTxtWJlftl0PpjY2BxWSvFIEe', '$2b$10$' + '!'.repeat(53)} |bad|:
+    t.eq(error.Format, crypto.needs_rehash(bad).unwrap_error())
+
 -- RFC 5869 A.1: HKDF-SHA256.
 okm := crypto.hkdf(.sha256, []byte(22, 0x0b), range_bytes(0, 13), range_bytes(0xf0, 10), 42)
 t.eq(hex(okm), '3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865')

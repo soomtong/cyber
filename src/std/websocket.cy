@@ -78,7 +78,7 @@ fn (&Message) text() -> str:
 --| A WebSocket connection.
 type WebSocket:
     with NoCopy
-    -sock     net.Conn
+    -link     ^Link
     -session  ?^tls.Session = none
     -- Plaintext that came and was not read yet, from `start` to `end`.
     -buf      []byte
@@ -106,6 +106,22 @@ type WebSocket:
     -server   bool = false
     -- The longest time of a write without a deadline of its own, for a server.
     -send_timeout ?time.Duration = none
+
+
+-- The socket, and what the fiber that stops a server (`go_away`) shares with the one of the WebSocket. It is apart from
+-- the `WebSocket`, which its handler holds as `&&WebSocket` the whole time.
+-type Link:
+    with NoCopy
+    sock    net.Conn
+    -- Whether a frame is being written, which another fiber must not cut, and whether the server stopped meanwhile: the
+    -- close frame then follows that frame.
+    writing bool = false
+    going   bool = false
+    -- Whether `go_away` sent the close frame, whether the connection is over, and whether `go_away` closed the socket
+    -- because the client did not answer.
+    sent    bool = false
+    done    bool = false
+    cut     bool = false
 
 --| The GUID of RFC 6455 that the server appends to the key.
 -const Guid = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -144,7 +160,7 @@ fn connect(url_text str, opts Options, diag &&Diag) -> Error!WebSocket:
     port := u.port ?else default_port
     deadline := deadline_of(opts.timeout)
     conn := net.connect(host, port, {timeout: left(deadline)!})!
-    ws := WebSocket{sock: move conn, buf: []byte(4096, 0), max: opts.max_message, deadline: deadline,
+    ws := WebSocket{link: ^Link{sock: move conn}, buf: []byte(4096, 0), max: opts.max_message, deadline: deadline,
         write_deadline: deadline}
     if secure:
         ws.start_tls(host, opts.tls)!
@@ -383,7 +399,7 @@ fn (&&WebSocket) recv() -> Error!?Message:
         f := self.read_frame(self.max - self.msg_data.len())!
         switch f.op:
             case 9:
-                if !self.sent_close:
+                if !self.closing():
                     -- The pong takes 2 seconds at most, so that a peer that does not read cannot hold `recv`. It is not
                     -- bound to the wait of `recv`, which may have passed while pings that came already were read.
                     self.write_deadline = time.monotonic() + time.seconds(2)
@@ -434,7 +450,7 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
     end := time.monotonic() + time.seconds(2)
     self.deadline = end
     self.write_deadline = end
-    if !self.sent_close:
+    if !self.closing():
         self.send_close(code, reason) !else:
             self.finish()
             return
@@ -513,7 +529,7 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
     self.code = code
     self.reason = reason
     self.got_close = true
-    if !self.sent_close:
+    if !self.closing():
         -- Echo the code, as RFC 6455 asks, within 2 seconds.
         self.write_deadline = time.monotonic() + time.seconds(2)
         self.send_close(if (code == 1005) 0 else code, '') !else:
@@ -522,7 +538,7 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
 
 -- Sends a close frame with `code` and ends the connection on an error of the server.
 -fn (&&WebSocket) fail(code int, err Error) -> Error:
-    if !self.sent_close and !self.done:
+    if !self.closing() and !self.done:
         self.write_deadline = time.monotonic() + time.seconds(2)
         self.send_close(code, '') !else:
             pass
@@ -543,15 +559,19 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
     if self.done:
         return
     self.done = true
+    self.link.done = true
     if self.code == 0:
         self.code = 1006
     self.msg_data = {}
-    self.sock.close()
+    self.link.sock.close()
 
 -- Sends one frame. A client masks it with a new key, as it must; a server does not.
 -fn (&&WebSocket) send_frame(op int, data [&const]byte) -> Error!void:
-    if self.done or (self.sent_close and op != 8):
+    if self.done or (self.closing() and op != 8):
         return error.Closed
+    -- Marked before the write, so that `go_away` sends no second close frame when it comes while this one is written.
+    if op == 8:
+        self.sent_close = true
     var f []byte = {byte(0x80 || op)}
     bit := if (self.server) 0 else 0x80
     n := data.len()
@@ -578,17 +598,66 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
 
 -- Writes within `write_deadline`. A failed write ends the connection, since a frame may be cut.
 -fn (&&WebSocket) write_raw(data []byte) -> Error!void:
-    self.write_out(data) !else |err|:
+    self.link.writing = true
+    res := self.write_out(data)
+    self.link.writing = false
+    res !else |err|:
         self.finish()
+        if self.link.cut:
+            return error.Closed
         return err
+    if self.link.going and !self.closing():
+        -- The server began to stop while the frame was written.
+        self.link.going = false
+        saved := self.write_deadline
+        self.write_deadline = time.monotonic() + time.seconds(2)
+        self.send_close(1001, GoingAway) !else:
+            pass
+        self.write_deadline = saved
+
+-- Whether a close frame was sent, by this fiber or by `go_away`.
+-fn (&WebSocket) closing() -> bool:
+    return self.sent_close or self.link.sent
+
+-const GoingAway = 'Going Away'
+
+-- Sends the close frame 1001 (Going Away) when the server stops, from the fiber of `Takeover.on_stop`. The `recv` that
+-- waits gets the answer of the client and returns `none`; a `send` after it is `error.Closed`. While a frame is being
+-- written, the close frame follows it.
+-fn go_away(link ^Link):
+    if link.done or link.sent:
+        return
+    if link.writing:
+        link.going = true
+        return
+    -- Marked first, so that no frame of the handler goes out after it.
+    link.sent = true
+    var frame []byte = {0x88, byte(2 + GoingAway.len()), byte(1001 >> 8), byte(1001 && 0xff)}
+    frame += GoingAway.to_bytes()
+    link.writing = true
+    link.sock.set_timeout(time.seconds(2)) !else:
+        pass
+    var wrote bool = true
+    link.sock.write(frame.span()) !else:
+        wrote = false
+    link.writing = false
+    if wrote:
+        -- The answer of the client ends the connection (`on_close`). Without one, the socket is closed, which wakes the
+        -- `recv` that waits on it.
+        end := time.monotonic() + time.seconds(2)
+        while !link.done and time.monotonic() < end:
+            time.sleep(time.millis(20))
+    if !link.done:
+        link.cut = true
+        link.sock.close()
 
 -fn (&&WebSocket) write_out(data []byte) -> Error!void:
     deadline := if (self.write_deadline != none) self.write_deadline else deadline_of(self.send_timeout)
-    self.sock.set_timeout(left(deadline)!)!
+    self.link.sock.set_timeout(left(deadline)!)!
     if self.session |s|:
-        self.sock.write(s.*.encrypt(data)!)!
+        self.link.sock.write(s.*.encrypt(data)!)!
     else:
-        self.sock.write(data)!
+        self.link.sock.write(data)!
 
 -- Makes `n` bytes ready from `start`.
 -fn (&&WebSocket) fill(n int) -> Error!void:
@@ -632,8 +701,11 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
 -fn (&&WebSocket) read_sock(into [&]byte) -> Error!int:
     if self.done:
         return error.Closed
-    self.sock.set_timeout(left(self.deadline)!)!
-    got := self.sock.read(into) !else |err|:
+    self.link.sock.set_timeout(left(self.deadline)!)!
+    got := self.link.sock.read(into) !else |err|:
+        if self.link.cut:
+            self.finish()
+            return error.Closed
         if err != error.TimedOut:
             self.finish()
         return err
@@ -653,8 +725,8 @@ fn (&&WebSocket) close(code int, reason str) -> Error!void:
     while:
         step := session.*.handshake(got)!
         if step.out.len() > 0:
-            self.sock.set_timeout(left(self.write_deadline)!)!
-            self.sock.write(step.out)!
+            self.link.sock.set_timeout(left(self.write_deadline)!)!
+            self.link.sock.write(step.out)!
         if step.done:
             break
         n := self.read_sock(raw[..])!
@@ -686,7 +758,10 @@ type UpgradeOptions:
 --| an `Origin` of another site gets 403 unless `UpgradeOptions.origins` lists it.
 --|
 --| The handler runs in a fiber of the server thread, also in `serve_parallel`, so its panic ends the server. When the
---| server stops, the connection is dropped after `Options.shutdown_timeout`, without a close frame.
+--| server stops, it sends the close frame 1001 (Going Away): a `recv` that waits returns `none` when the client
+--| answers, and a `send` is `error.Closed`, which ends the handler without a log line. A client that does not answer
+--| within 2 seconds loses the connection, and its `recv` is `error.Closed`. A handler that waits for something else is
+--| cancelled after `Options.shutdown_timeout`.
 --| ```cy
 --| fn handle(req &http_server.Request) -> !http_server.Response:
 --|     if req.path == '/chat':
@@ -735,7 +810,8 @@ fn upgrade(req &http_server.Request, handler Func[fn(&&WebSocket) -> !void], opt
     max := opts.max_message
     send_timeout := opts.write_timeout
     return {status: 101, headers: move headers,
-        takeover: fn(sink conn net.Conn, pending []byte) -> !void => serve_socket(move conn, pending, max, send_timeout, chosen, handler)}
+        takeover: fn(sink conn net.Conn, pending []byte, stop http_server.Takeover) -> !void =>
+            serve_socket(move conn, pending, max, send_timeout, chosen, handler, stop)}
 
 -fn origin_allowed(req &http_server.Request, origins &[]str) -> bool:
     origin := req.header('origin') ?else return true
@@ -769,17 +845,22 @@ fn upgrade(req &http_server.Request, handler Func[fn(&&WebSocket) -> !void], opt
     return false
 
 -fn serve_socket(sink conn net.Conn, pending []byte, max int, send_timeout ?time.Duration, chosen str,
-        handler Func[fn(&&WebSocket) -> !void]) -> !void:
+        handler Func[fn(&&WebSocket) -> !void], stop http_server.Takeover) -> !void:
     var buf []byte = {}
     buf += pending
     if buf.len() < 4096:
         buf += []byte(4096 - buf.len(), 0)
-    ws := WebSocket{sock: move conn, buf: buf, end: pending.len(), max: max, chosen: chosen, server: true,
+    link := ^Link{sock: move conn}
+    ws := WebSocket{link: link, buf: buf, end: pending.len(), max: max, chosen: chosen, server: true,
         send_timeout: send_timeout}
+    stop.on_stop(fn() => go_away(link))
     handler(&&ws) !else |err|:
         -- An error of a connection that ended, by the client or for its breach of the protocol, is no failure of the
         -- handler, and the server does not log it.
-        if ws.done and is_connection_error(err):
+        -- So is a send after the server stopped and sent the close frame, which then waits for the answer.
+        if (ws.done or ws.closing()) and is_connection_error(err):
+            ws.close() !else:
+                pass
             return
         _ = ws.fail(1011, error.Closed)
         return err

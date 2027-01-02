@@ -215,13 +215,7 @@ fn password_hash(password str) -> str:
 fn password_hash(password str, opts PasswordOptions) -> str:
     switch opts.alg:
         case .argon2id:
-            check_cost('memory', opts.memory, 8, 1048576)
-            check_cost('passes', opts.passes, 1, 32)
-            check_cost('lanes', opts.lanes, 1, 64)
-            if opts.memory < 8 * opts.lanes:
-                panic('Expected at least 8 KiB of memory for each lane, found %{opts.memory} for %{opts.lanes}.')
-            if opts.memory * opts.passes > 4 << 20:
-                panic('Expected `memory * passes` of at most 4 GiB, found %{opts.memory} KiB and %{opts.passes} passes.')
+            check_argon2(&opts)
             return password_hash_(0, password, opts.passes, opts.memory, opts.lanes)
         case .bcrypt:
             check_cost('rounds_log', opts.rounds_log, 4, 16)
@@ -229,14 +223,26 @@ fn password_hash(password str, opts PasswordOptions) -> str:
                 panic('bcrypt reads only the first 72 bytes of a password, found %{password.len()}. Use `.argon2id`.')
             return password_hash_(1, password, opts.rounds_log, 0, 0)
         case .scrypt:
-            check_cost('r', opts.r, 1, 32)
-            check_cost('lanes', opts.lanes, 1, 16)
-            check_cost('ln', opts.ln, 1, 30)
-            if 128 * opts.r * (1 << opts.ln) > 1 << 30:
-                panic('Expected 128 * r * 2^ln of at most 1 GiB, found r = %{opts.r} and ln = %{opts.ln}.')
-            if 128 * opts.r * (1 << opts.ln) * opts.lanes > 2 << 30:
-                panic('Expected 128 * r * 2^ln * p of at most 2 GiB, found p = %{opts.lanes}.')
+            check_scrypt(&opts)
             return password_hash_(2, password, opts.ln, opts.r, opts.lanes)
+
+-fn check_argon2(opts &PasswordOptions):
+    check_cost('memory', opts.memory, 8, 1048576)
+    check_cost('passes', opts.passes, 1, 32)
+    check_cost('lanes', opts.lanes, 1, 64)
+    if opts.memory < 8 * opts.lanes:
+        panic('Expected at least 8 KiB of memory for each lane, found %{opts.memory} for %{opts.lanes}.')
+    if opts.memory * opts.passes > 4 << 20:
+        panic('Expected `memory * passes` of at most 4 GiB, found %{opts.memory} KiB and %{opts.passes} passes.')
+
+-fn check_scrypt(opts &PasswordOptions):
+    check_cost('r', opts.r, 1, 32)
+    check_cost('lanes', opts.lanes, 1, 16)
+    check_cost('ln', opts.ln, 1, 30)
+    if 128 * opts.r * (1 << opts.ln) > 1 << 30:
+        panic('Expected 128 * r * 2^ln of at most 1 GiB, found r = %{opts.r} and ln = %{opts.ln}.')
+    if 128 * opts.r * (1 << opts.ln) * opts.lanes > 2 << 30:
+        panic('Expected 128 * r * 2^ln * p of at most 2 GiB, found p = %{opts.lanes}.')
 
 -fn check_cost(name str, v int, lo int, hi int):
     if v < lo or v > hi:
@@ -252,6 +258,57 @@ fn password_verify(stored str, password str) -> CryptoError!bool:
     if res < 0:
         return error.Format
     return res == 1
+
+--| Derives a key for `seal` and `open` (32 bytes) from a password, with argon2id and the costs of `password_hash`.
+--| `salt` is at least 8 random bytes, 16 from `random.secure_bytes(16)` as a rule, stored next to what the key seals:
+--| the same password and salt give the same key. Like Go's `argon2.IDKey` and libsodium's `crypto_pwhash`. Never take
+--| the salt of a stored `password_hash` of the same password: the key would then be the hash in that string.
+--| ```cy
+--| salt := random.secure_bytes(16)
+--| box := crypto.seal(crypto.password_key(pw, salt), secret)
+--| ```
+fn password_key(password str, salt [&const]byte) -> []byte:
+    return password_key(password, salt, {})
+
+--| `password_key` with other argon2id costs, under the limits of `PasswordOptions`. `opts.alg` must be `.argon2id`, and
+--| the costs of the other algorithms are not read.
+fn password_key(password str, salt [&const]byte, opts PasswordOptions) -> []byte:
+    if opts.alg != .argon2id:
+        panic('A key is derived with `.argon2id`, found `%{opts.alg}`.')
+    if salt.len() < 8:
+        panic('Expected a salt of at least 8 bytes, found %{salt.len()}.')
+    check_argon2(&opts)
+    out := []byte(32, 0)
+    password_key_(password, salt, opts.passes, opts.memory, opts.lanes, out)
+    return out
+
+--| `needs_rehash` against the default costs of `password_hash`.
+fn needs_rehash(stored str) -> CryptoError!bool:
+    return needs_rehash(stored, {})
+
+--| Whether `stored` should be made again with `opts`, as after raising the costs: its algorithm or one of its costs is
+--| not that of `opts`, as PHP's `password_needs_rehash` says, also when it is higher. argon2i, argon2d and the bcrypt
+--| strings other than `$2b$` need a rehash too. The lengths of the salt and the hash are not compared. Check the
+--| password with `password_verify` first, then store `password_hash(password, opts)` in its place. `error.Format`
+--| when `password_verify` could not read `stored` either. Costs in `opts` outside the limits panic.
+fn needs_rehash(stored str, opts PasswordOptions) -> CryptoError!bool:
+    switch opts.alg:
+        case .argon2id: check_argon2(&opts)
+        case .bcrypt: check_cost('rounds_log', opts.rounds_log, 4, 16)
+        case .scrypt: check_scrypt(&opts)
+    costs := []int(3, 0)
+    kind := password_info_(stored, costs)
+    switch kind:
+        case 0:
+            return opts.alg != .argon2id or costs[0] != opts.memory or costs[1] != opts.passes or costs[2] != opts.lanes
+        case 1:
+            return opts.alg != .bcrypt or costs[0] != opts.rounds_log
+        case 2:
+            return opts.alg != .scrypt or costs[0] != opts.ln or costs[1] != opts.r or costs[2] != opts.lanes
+        case 3:
+            return true
+        else:
+            return error.Format
 
 --| Derives `length` bytes from the input key material `ikm` by HKDF (RFC 5869) over `.sha256`, `.sha384` or
 --| `.sha512`. `salt` may be empty; `info` names what the key is for, so that one `ikm` gives different keys for
@@ -279,4 +336,6 @@ fn hkdf(alg hash.Algorithm, ikm [&const]byte, salt [&const]byte, info [&const]by
 #[bind] -fn verify_(alg int, public [&const]byte, msg [&const]byte, sig [&const]byte) -> bool
 #[bind] -fn password_hash_(alg int, password str, a int, b int, c int) -> str
 #[bind] -fn password_verify_(stored str, password str) -> int
+#[bind] -fn password_info_(stored str, out [&]int) -> int
+#[bind] -fn password_key_(password str, salt [&const]byte, t int, m int, p int, out [&]byte)
 #[bind] -fn hkdf_(alg int, ikm [&const]byte, salt [&const]byte, info [&const]byte, out [&]byte)

@@ -55,5 +55,8 @@
 
 - 비대칭 암호화 · 키 교환(X25519), 봉투 암호화, 스트리밍 AEAD. 필요가 보이면 더한다.
 - ECDSA DER · PEM · JWK 변환. JWT 모듈이 생기면 그쪽에서 본다.
-- 비밀번호로 `seal`의 키를 만드는 함수(`password_key`, argon2id raw KDF). 지금은 `hash.pbkdf2`뿐이다(리뷰).
-- 비밀번호 해시의 재해시 판단(`needs_rehash`). 비용을 올릴 때 필요해진다.
+- 했다(2027-01-02): `password_key(pw, salt[, opts])`는 argon2id raw KDF로 32바이트 키(Go `argon2.IDKey`, libsodium
+  `crypto_pwhash`, Rust `hash_password_into`; Node · Python은 scrypt · pbkdf2). 비용은 `PasswordOptions`와 같은 한도, salt는
+  8바이트 이상(panic), `alg`은 `.argon2id`만. 같은 입력의 `password_hash`가 저장하는 해시와 같은 값이다(시험이 그것으로
+  맞춘다). `needs_rehash(stored, opts)`는 PHP `password_needs_rehash`처럼 알고리즘이나 비용 하나라도 다르면 true(높아도),
+  argon2i · argon2d와 `$2b$` 아닌 bcrypt도 true, 못 읽으면 `error.Format`. 비용을 Cyber에서 PHC 문자열로 읽는다.

@@ -10176,7 +10176,7 @@ A request that is not a WebSocket request gets 400, and one of another version 4
 
 A browser sends WebSocket requests to any site with the cookies of the user, so a page of another site could talk to the server as that user (cross-site WebSocket hijacking). `upgrade` answers 403 to a request whose `Origin` is not the host of its `Host` header; `UpgradeOptions.origins` lists the others that may connect, such as `{'https://app.example.com'}`, or `{'*'}` for any. A request without `Origin` does not come from a browser and is taken.
 
-The handler runs on the server thread also in `serve_parallel`, so a panic in it ends the server. When the server stops, a WebSocket that is still open is dropped after `shutdown_timeout`, without a close frame.
+The handler runs on the server thread also in `serve_parallel`, so a panic in it ends the server. When the server stops, it closes each open WebSocket with 1001 (Going Away): a `recv` that waits returns `none` once the client answers, and a `send` after it is `error.Closed`, which ends the handler quietly. A handler that waits on something else is cancelled after `shutdown_timeout`.
 
 ### IP addresses.
 `net.parse_ip(text)` reads an IPv4 address (`192.0.2.1`) or an IPv6 address (`2001:db8::1`, `::ffff:192.0.2.1`) into a `net.IpAddr`, as Go's `netip.ParseAddr` and Python's `ipaddress.ip_address`. A part with a leading zero (`01.2.3.4`), a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`. `text()` and `str(ip)` write the address back in the short form of RFC 5952: lower case, with the longest run of zero groups as `::`.
@@ -10577,7 +10577,7 @@ fn handle(req &http_server.Request) -> !http_server.Response:
 
 A fiber that waits for events from elsewhere waits on a `Future` or in `time.sleep`; handlers share memory in `serve`, so a `^T` that other handlers change is how they reach it.
 
-`Response.takeover` is lower: with the status 101 and an `Upgrade` header, a function gets the connection after the head, with the bytes that came after the request, and the server leaves the connection to it. An HTTP/1.0 request gets 400 instead. [`websocket.upgrade`](#websocket-clients) answers a WebSocket request this way.
+`Response.takeover` is lower: with the status 101 and an `Upgrade` header, a function gets the connection after the head, with the bytes that came after the request, and the server leaves the connection to it. Its third parameter, an `http_server.Takeover`, says when the server stops: `stopping()`, and `on_stop(fn)`, which the server calls in a fiber of its own then, so the function can end the connection cleanly. An HTTP/1.0 request gets 400 instead. [`websocket.upgrade`](#websocket-clients) answers a WebSocket request this way.
 
 ### Base64 and hex.
 The `encoding` module writes bytes as text and reads them back. It has base64 of RFC 4648 and hex, as Python's `base64` and `bytes.hex`, Go's `encoding/base64` and `encoding/hex`, and JavaScript's `Uint8Array.toBase64` and `toHex`. Encoding takes a `str` or bytes (`[]byte`, `[&]byte`, `[&const]byte`) and gives a `str`. Decoding gives `[]byte`, and `str.from_utf8` reads them as text:
@@ -10686,7 +10686,16 @@ pair := crypto.generate(.ed25519)
 sig := pair.sign('release 1.2')
 print(crypto.verify(.ed25519, pair.public, 'release 1.2', sig))   --> true
 ```
-`crypto.hkdf(alg, ikm, salt, info, length)` derives keys from a key by HKDF (RFC 5869) over `.sha256`, `.sha384` or `.sha512`. `info` names what a key is for, so one master key gives a different key for each use. It is not for passwords, and the module has no function yet that turns a password into a key for `seal`.
+`crypto.hkdf(alg, ikm, salt, info, length)` derives keys from a key by HKDF (RFC 5869) over `.sha256`, `.sha384` or `.sha512`. `info` names what a key is for, so one master key gives a different key for each use. It is not for passwords: `crypto.password_key(password, salt)` turns a password into a key for `seal` with argon2id and the costs of `password_hash`. The salt is 16 random bytes kept next to what the key seals, and the same password and salt give the same key. Do not reuse the salt of a stored `password_hash`: the key would be the hash in it:
+```cy
+use crypto
+use random
+
+salt := random.secure_bytes(16)
+box := crypto.seal(crypto.password_key('correct horse', salt), 'the plan')
+print(str(crypto.open(crypto.password_key('correct horse', salt), box)!))   --> the plan
+```
+`crypto.needs_rehash(stored, opts)!` tells whether a stored hash has another algorithm or other costs than `opts`, as after the costs were raised: after a login that `password_verify` accepted, store `password_hash(password, opts)` in its place.
 
 ### URLs.
 The `url` module reads a URL of RFC 3986 into a `url.Url` and writes one back, as Python's `urllib.parse`, Go's `net/url` and JavaScript's `URL`. The parts keep the percent-encoding of the text, and a part that is not there is `none`. So `text()` (and `print`) gives the same text back:

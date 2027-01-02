@@ -143,7 +143,7 @@ fn test_syntax(run: *Runner) void {
     run.case("memory/case_global_local_panic.cy");
     run.case("memory/case_shared_write_error.cy");
     run.case("memory/span_scope_result_panic.cy");
-    run.case("memory/span_scope_pick_slice_error.cy");
+    run.case("memory/span_scope_pick_slice_panic.cy");
     run.case("memory/span_recursive_elem_panic.cy");
     run.case("memory/span_inner_call_arg_panic.cy");
     run.case("memory/index_copy_runs_program.cy");
@@ -1203,6 +1203,14 @@ fn test_memory(run: *Runner) void {
     run.case("memory/map_str_field_key_panic.cy");
     run.case("memory/map_str_key_branch.cy");
     run.case("memory/plain_elem_buffer_marks.cy");
+    run.case("memory/plain_elem_scope_dyn_marks.cy");
+    run.case("memory/plain_elem_scope_struct_borrow_span_panic.cy");
+    run.case("memory/plain_elem_vector_borrow_loop_panic.cy");
+    run.case("memory/plain_elem_vector_borrow_panic.cy");
+    run.case("memory/plain_elem_scope_dyn_upcast_error.cy");
+    run.case("memory/plain_elem_scope_struct_lent_panic.cy");
+    run.case("memory/plain_elem_scope_span_elem_lent_panic.cy");
+    run.case("memory/plain_elem_scope_borrow_lent_panic.cy");
     run.case("memory/plain_elem_scope_arg_marks.cy");
     run.case("memory/plain_elem_scope_arg_panic.cy");
     run.case("memory/plain_elem_scope_dyn_field_error.cy");

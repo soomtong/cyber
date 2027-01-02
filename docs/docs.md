@@ -2214,12 +2214,16 @@ borrow is marked. The same holds through a local borrow of the inner list (`s :=
 that the loop or the local holds. A borrow in a field of a local, in an option local or behind a vector on the way is
 followed too (`b.q.span()`, `q.?.span()`, `q.v[0].span()`), and so is a method of a trait object in a loop. The borrows
 of such a result kept in a field, an option or a payload are marked too (`W{p: first(o)}`, `find(o, k)` of
-`scope ?&int`, only when it holds one), and only those whose type can be an element of an inner list. One that the
-mark cannot read (in the elements of a vector) is an error ('`t` keeps what `first` returns, which can point into a
-list inside an element of a list that it is lent, in a value whose borrows cannot be marked. ...'). A borrow of a trait object that
-can point there (`one(o)` of `&o.*[1][0]` as `&Dyn[Sh]` for `o &[][]Sq`) cannot be marked, since what it points to is
-not known, so keeping it is an error ('`d` keeps a borrow of a trait object that `one` returns, which can point into a
-list inside an element of a list that it is lent. ...'): keep a borrow of the type itself. Since the marks
+`scope ?&int`, only when it holds one), and only those whose type can be an element of an inner list. When the types
+cannot tell every inner list (a list in a vector field, in a map, behind a borrow), every borrow of the value is
+marked. The function can also be lent an element of a list (`vf(&hs.*[0])`, `vf(h)` of `h := &hs.*[0]`, an element of
+a span), whose plain lists are then inner lists. One that the mark cannot read (in the elements of a vector) is an
+error ('`t` keeps what `first` returns, which can point into a list inside an element of a list that it is lent, in
+a value whose borrows cannot be marked. ...'). A borrow of a trait object that can point there (`one(o)` of
+`&o.*[1][0]` as `&Dyn[Sh]` for `o &[][]Sq`, also `var d &Dyn[Sh] = onesq(o)`) cannot be marked, since what it points
+to is not known, so keeping it is an error ('`d` holds a borrow of a trait object that can point into a list inside
+an element of a list that `one` is lent. ...'): keep a borrow of the type itself. A trait object borrow of a type
+that no element of an inner list implements is not marked and needs none. Since the marks
 read what the local holds, a local can keep what a `scope` call returns from a list inside an element
 (`v := h.via()` of `&self.es[0].items[0]`, `idi(&g.g0().ns[0])`), which was an error before.
 A local span of a list of managed elements inside an element of another list

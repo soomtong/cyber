@@ -330,6 +330,8 @@
 - 안쪽 리스트를 가리키는 `scope` 결과를 지역에 담지 않고 그 리스트를 해제할 수 있는 배타 빌림과 같이 넘기면(`usr(first(o), p)`)
   해제된 메모리를 읽었다(N-370). 이제 호출 동안 결과가 가리키는 곳을 표시해 'Cannot change ... while a call or a loop up
   the stack borrows `first(o)` ...' panic이 난다.
+- 빌림을 담은 벡터의 원소로 안쪽 리스트를 빌리거나(`v[1].span()`, `for v[1].* |x|`) 빌림을 가진 struct를 빌려 준 `scope` 함수의
+  결과를 담으면(`qq(&b).span()`, `wf(WH{h: &hs.*[0]})`) 해제된 메모리를 읽었다(N-370). 이제 그 리스트를 표시해 panic한다.
 - Windows에서 `os.cmd`가 종료 코드의 아래 8비트만 돌려줘서 `exit 256`이 0, 곧 성공이었다(`run`이 오류를 내지 않음).
   이제 `GetExitCodeProcess`의 코드 전체를 부호 없이 돌려준다. Ctrl-C로 끝난 프로그램은 58이 아니라 3221225786
   (`STATUS_CONTROL_C_EXIT`)이고, `exit -1`은 255가 아니라 4294967295다. `os.Pty.wait_code`와 같다.
@@ -488,8 +490,10 @@
   메모리를 읽었다).
   리스트 원소를 빌려 준 `scope` 호출이 그 원소의 평범한 리스트로 돌려준 빌림(`vf(&hs.*[0])`의 `&h.fs[0]`), 벡터 필드 ·
   map · trait 객체 안의 리스트로 돌려준 빌림도 지역이 표시한다(전에는 해제된 메모리를 읽었다). 안쪽 리스트를 가리킬 수 있는
-  trait 객체 빌림(`&Dyn[Sh]`)은 표시할 수 없어 지역에 담으면 '`d` keeps a borrow of a trait object that `one` returns, ...'
-  오류다(깨지는 변경, 전에는 해제된 메모리를 읽었다).
+  trait 객체 빌림(`&Dyn[Sh]`)은 표시할 수 없어 지역에 담으면 '`d` holds a borrow of a trait object that can point into a list
+  inside an element of a list that `one` is lent. ...' 오류다(깨지는 변경, 전에는 해제된 메모리를 읽었다). 빌림 지역 · span ·
+  옵션으로 리스트 원소를 빌려 준 호출(`vf(h)`, `vs(hs.*.span())`, `vf(&s[0])`)과 trait 객체로 바꾼 결과
+  (`var d &Dyn[Sh] = onesq(o)`)도 같다.
 - 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담을 때, 함수가 리스트 원소 안을 돌려주지 않아도
   (`c := cnt(gp)`, `cnt`는 `&t.n`을 돌려줌) `P`에 리스트의 리스트가 있으면 '... cannot be found again ...'로
   거부했다(N-352). 이제 본문 검사 뒤 함수 요약(`Func.scope`)을 보고, 원소 안을 돌려줄 수 있을 때만(다른 함수를 거쳐도)

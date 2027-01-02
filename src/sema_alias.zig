@@ -8631,6 +8631,19 @@ fn borrowFromLocal(c: *cy.Chunk, b: *ir.Expr) !bool {
             .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
             .deref => cur = cur.cast(.deref).expr,
             .address_of => cur = cur.cast(.address_of).expr,
+            // An element of a vector of borrows that a local holds (`v[1]` of `v := [2]&[]int{...}`, N-370), or what a
+            // `scope` function of the program returns out of what it is lent (`qq(&b)` of `b := Q{q: &o.*[1]}`).
+            .call => {
+                if (vectorIndexRec(cur)) |vec| {
+                    cur = vec;
+                } else if (programScopeCall(c, cur)) {
+                    cur = scopeArgOf(cur) orelse return false;
+                } else return false;
+            },
+            .call_trait => {
+                if (!programScopeCall(c, cur)) return false;
+                cur = scopeArgOf(cur) orelse return false;
+            },
             .local => {
                 // A pointer that a statement held in a hidden local points where its initializer does, and a copy that
                 // it holds (`q.?` of an option local) is what the initializer reads.
@@ -8751,14 +8764,14 @@ fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unsl
     var dropped = false;
     const lent_t = found.lentType();
     var ok = try valueRanges(c, local, lent_t, node, &ranges, 0, false, &dropped);
-    if (ok and dropped and (found.unjudged or lent_t == null or !typesSeeLists(c, lent_t.?, 0))) {
+    if (ok and dropped and (found.unjudged or lent_t == null or !typesSeeLists(c, lent_t.?.t, 0))) {
         ranges.clearRetainingCapacity();
         ok = try valueRanges(c, local, null, node, &ranges, 0, false, &dropped);
     }
     if (!ok) {
         const name = if (call.code == .call) call.cast(.call).func.name() else "the method";
         if (holdsDynBorrow(t, 0)) {
-            return c.reportErrorFmt("`{}` keeps a borrow of a trait object that `{}` returns, which can point into a list inside an element of a list that it is lent. What such a borrow points to cannot be marked. Keep a borrow of the type itself, or call the method before the list can change.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
+            return c.reportErrorFmt("`{}` holds a borrow of a trait object that can point into a list inside an element of a list that `{}` is lent. What such a borrow points to cannot be marked. Keep a borrow of the type itself.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
         }
         return c.reportErrorFmt("`{}` keeps what `{}` returns, which can point into a list inside an element of a list that it is lent, in a value whose borrows cannot be marked. Keep the borrow in a local of its own, or in a field or an option of one.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
     }
@@ -8790,14 +8803,14 @@ fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unsl
 /// Adds to `out` the ranges that the borrows and spans in the value at `place` point to, for those that can point into a
 /// list inside an element of a list in `lent_t` (`pointsIntoInner`). A borrow in a payload is read only for its case.
 /// False when such a borrow is where a mark cannot read it (the elements of a vector).
-fn valueRanges(c: *cy.Chunk, place: *ir.Expr, lent_t: ?*cy.Type, node: *ast.Node, out: *std.ArrayListUnmanaged([2]*ir.Expr),
+fn valueRanges(c: *cy.Chunk, place: *ir.Expr, lent_t: ?Lent, node: *ast.Node, out: *std.ArrayListUnmanaged([2]*ir.Expr),
     depth: usize, in_case: bool, dropped: *bool) !bool {
     const t = place.type;
     if (depth > 8) return skipPart(c, t, lent_t, dropped);
     if (t.kind() == .borrow or t.kind() == .ex_borrow) {
         const child = t.getRefLikeChild() orelse return true;
         if (child.size() == 0) return true;
-        if (lent_t != null and !pointeeInInner(c, lent_t.?, child, 0, false)) {
+        if (lent_t != null and !pointeeInInner(c, lent_t.?.t, child, 0, lent_t.?.in_elems)) {
             dropped.* = true;
             return true;
         }
@@ -8812,7 +8825,7 @@ fn valueRanges(c: *cy.Chunk, place: *ir.Expr, lent_t: ?*cy.Type, node: *ast.Node
         return true;
     }
     if (t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl)) {
-        if (lent_t != null and !pointeeInInner(c, lent_t.?, t.sym().instance.?.params[0].asPtr(*cy.Type), 0, false)) {
+        if (lent_t != null and !pointeeInInner(c, lent_t.?.t, t.sym().instance.?.params[0].asPtr(*cy.Type), 0, lent_t.?.in_elems)) {
             dropped.* = true;
             return true;
         }
@@ -8871,10 +8884,9 @@ fn holdsDynBorrow(t: *cy.Type, depth: usize) bool {
 
 /// For a part of a value that `valueRanges` cannot read: whether it can go without a mark, since it cannot point into
 /// a list inside an element of `lent_t`. A part that holds a borrow is noted in `dropped`.
-/// A borrow of a trait object cannot be marked, since what it points to is not known: `pointsIntoInner` leaves it out
-/// for the types, not because it cannot point into such a list (`W{a: &o.*[0][0], d: &o.*[1][0]}` for `d &Dyn[Sh]`).
-fn skipPart(c: *cy.Chunk, t: *cy.Type, lent_t: ?*cy.Type, dropped: *bool) bool {
-    if (t.kind() == .borrow_trait) return false;
+/// A borrow of a trait object cannot be marked, since what it points to is not known, so it goes without a mark only
+/// when no element of such a list implements the trait (`dynInInner`).
+fn skipPart(c: *cy.Chunk, t: *cy.Type, lent_t: ?Lent, dropped: *bool) bool {
     const lent = lent_t orelse return false;
     if (pointsIntoInner(c, t, lent, 0)) return false;
     if (t.info.borrow_only) dropped.* = true;
@@ -8886,7 +8898,7 @@ fn skipPart(c: *cy.Chunk, t: *cy.Type, lent_t: ?*cy.Type, dropped: *bool) bool {
 /// marked), and every call that it passed on the way, whose keeps the marks of the value cover (`ScopeKeep.value_marked`).
 const ScopeResults = struct {
     calls: std.ArrayListUnmanaged(*ir.Expr) = .empty,
-    lent: std.ArrayListUnmanaged(?*cy.Type) = .empty,
+    lent: std.ArrayListUnmanaged(?Lent) = .empty,
     passed: std.ArrayListUnmanaged(*ast.Node) = .empty,
     /// A call that it passed is lent a value whose inner lists the types do not all tell (`typesSeeLists`), so a
     /// borrow that the types leave out can still point into one.
@@ -8898,16 +8910,17 @@ const ScopeResults = struct {
         self.passed.deinit(alloc);
     }
 
-    fn add(self: *ScopeResults, c: *cy.Chunk, call: *ir.Expr, lent_t: ?*cy.Type) !void {
+    fn add(self: *ScopeResults, c: *cy.Chunk, call: *ir.Expr, lent_t: ?Lent) !void {
         try self.calls.append(c.alloc, call);
         try self.lent.append(c.alloc, lent_t);
     }
 
     /// The one type that every call is lent, or null when they differ (the marks then take every borrow).
-    fn lentType(self: *const ScopeResults) ?*cy.Type {
+    fn lentType(self: *const ScopeResults) ?Lent {
         const first = self.lent.items[0] orelse return null;
         for (self.lent.items[1..]) |l| {
-            if (l != first) return null;
+            const other = l orelse return null;
+            if (other.t != first.t or other.in_elems != first.in_elems) return null;
         }
         return first;
     }
@@ -8933,9 +8946,9 @@ fn scopeResultCalls(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, dept
                     out.unjudged = true;
                     return;
                 }
-                if (try lentType(c, call.args[idx])) |lent_t| {
-                    if (!typesSeeLists(c, lent_t, 0)) out.unjudged = true;
-                    if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) try out.add(c, e, lent_t);
+                if (try lentType(c, call.args[idx])) |lent| {
+                    if (!typesSeeLists(c, lent.t, 0)) out.unjudged = true;
+                    if (holdsInnerList(c, lent.t, 0, lent.in_elems) and pointsIntoInner(c, t, lent, 0)) try out.add(c, e, lent);
                 } else out.unjudged = true;
                 return scopeResultCalls(c, call.args[idx], t, false, depth + 1, out);
             }
@@ -8953,9 +8966,9 @@ fn scopeResultCalls(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, dept
                 return;
             }
             const arg = call.args[call.scope_idx];
-            if (try lentType(c, arg)) |lent_t| {
-                if (!typesSeeLists(c, lent_t, 0)) out.unjudged = true;
-                if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) try out.add(c, e, lent_t);
+            if (try lentType(c, arg)) |lent| {
+                if (!typesSeeLists(c, lent.t, 0)) out.unjudged = true;
+                if (holdsInnerList(c, lent.t, 0, lent.in_elems) and pointsIntoInner(c, t, lent, 0)) try out.add(c, e, lent);
             } else out.unjudged = true;
             return scopeResultCalls(c, arg, t, false, depth + 1, out);
         },
@@ -8966,6 +8979,8 @@ fn scopeResultCalls(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, dept
         .init_case => return scopeResultCalls(c, e.cast(.init_case).child, t, false, depth + 1, out),
         .case => return scopeResultCalls(c, e.cast(.case).child, t, false, depth + 1, out),
         .lift => return scopeResultCalls(c, e.cast(.lift).child, t, false, depth + 1, out),
+        // A borrow made a trait object (`var d &Dyn[Sh] = onesq(o)`).
+        .trait => return scopeResultCalls(c, e.cast(.trait).ref, t, false, depth + 1, out),
         .address_of => return scopeResultCalls(c, e.cast(.address_of).expr, t, true, depth + 1, out),
         // A place read through a borrow (`&first(o).*`, `first(o).*.p`): the borrow value.
         .deref => return scopeResultCalls(c, e.cast(.deref).expr, t, place, depth + 1, out),
@@ -8986,18 +9001,63 @@ fn scopeResultCalls(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, dept
     }
 }
 
-/// The type of what the value `lent` that a `scope` call is lent reaches: the place of a borrow, the target of a borrow
-/// value, or the value itself.
-fn lentType(c: *cy.Chunk, lent: *ir.Expr) !?*cy.Type {
-    const arg = copiedFrom(c, lent);
+/// Whether the path `place` reads a field through a borrow (`e.h` of `e &E`).
+fn fieldOfBorrow(place: *ir.Expr) bool {
+    var cur = place;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        switch (cur.code) {
+            .field => {
+                const rec = cur.cast(.field).rec;
+                if (isBorrowType(rec.type)) return true;
+                cur = rec;
+            },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => return true,
+            else => return false,
+        }
+    }
+    return true;
+}
+
+/// What a `scope` call is lent (`lentType`): a value of type `t`, which with `in_elems` can be in the elements of a list.
+/// Then a list in it is an inner list (`holdsInnerList`).
+const Lent = struct {
+    t: *cy.Type,
+    in_elems: bool = false,
+};
+
+/// What the value `lent` that a `scope` call is lent reaches: the place of a borrow, the target of a borrow value, the
+/// elements of a span, or the value itself.
+fn lentType(c: *cy.Chunk, lent: *ir.Expr) !?Lent {
+    var arg = copiedFrom(c, lent);
+    // An option of a borrow (`of(&hs.*[0])` for `scope h ?&H`).
+    while (arg.code == .lift) arg = copiedFrom(c, arg.cast(.lift).child);
     if (arg.code == .address_of) {
+        const place = arg.cast(.address_of).expr;
         // A place in an element of a list (`&hs.*[0]`, `&hs.*[0].h`) is lent with the lists in that element, which are
         // inner lists: the whole list is taken as lent.
-        if (try elemListOf(c, arg.cast(.address_of).expr)) |list| return list.type;
-        return arg.cast(.address_of).expr.type;
+        if (try elemListOf(c, place)) |list| {
+            if (list.type.isInstanceOf(c.sema.slice_tmpl)) return .{ .t = list.type };
+            // An element of a span (`&s[0]`, `&hs.*.span()[0]`) is one of a list.
+            return .{ .t = elemType(list), .in_elems = true };
+        }
+        // A place behind a borrow (`&e.h` of `e := &es.*[0]`) can be in the elements of a list.
+        return .{ .t = place.type, .in_elems = behindBorrow(place) or fieldOfBorrow(place) };
     }
-    if (isBorrowType(arg.type)) return arg.type.getRefLikeChild();
-    return arg.type;
+    // The target of a borrow value (`vf(h)` of `h := &hs.*[0]`) can be an element of a list, and so can the elements of
+    // a span (`vs(hs.*.span())`).
+    if (isBorrowType(arg.type)) return .{ .t = arg.type.getRefLikeChild() orelse return null, .in_elems = true };
+    if (arg.type.isInstanceOf(c.sema.span_tmpl) or arg.type.isInstanceOf(c.sema.const_span_tmpl)) {
+        return .{ .t = arg.type.sym().instance.?.params[0].asPtr(*cy.Type), .in_elems = true };
+    }
+    if (arg.type.kind() == .option) {
+        const child = arg.type.cast(.option).child_t;
+        if (isBorrowType(child)) return .{ .t = child.getRefLikeChild() orelse return null, .in_elems = true };
+    }
+    return .{ .t = arg.type };
 }
 
 /// Whether the types tell every list inside an element of a list in a value of type `t` (`holdsInnerList`,
@@ -9046,7 +9106,8 @@ fn elemListOf(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
                     cur = slice;
                     continue;
                 }
-                if (!slice.type.isInstanceOf(c.sema.slice_tmpl)) return null;
+                const t = slice.type;
+                if (!t.isInstanceOf(c.sema.slice_tmpl) and !t.isInstanceOf(c.sema.span_tmpl) and !t.isInstanceOf(c.sema.const_span_tmpl)) return null;
                 return slice;
             },
             else => return null,
@@ -9058,15 +9119,15 @@ fn elemListOf(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
 /// Whether a borrow or a span in the type `t` of a local can point into the buffer of a list inside an element of a
 /// list in `lent_t`: what it points to is an element of such an inner list or in one (`pointeeInInner`). A borrow of a
 /// trait object can point anywhere, since what it points to is not known, and a mark cannot read it (`skipPart`).
-fn pointsIntoInner(c: *cy.Chunk, t: *cy.Type, lent_t: *cy.Type, depth: usize) bool {
+fn pointsIntoInner(c: *cy.Chunk, t: *cy.Type, lent_t: Lent, depth: usize) bool {
     if (depth > 8) return false;
-    if (t.kind() == .borrow_trait) return dynInInner(c, lent_t, t.cast(.borrow_trait).generic, 0, false);
+    if (t.kind() == .borrow_trait) return dynInInner(c, lent_t.t, t.cast(.borrow_trait).generic, 0, lent_t.in_elems);
     if (t.kind() == .borrow or t.kind() == .ex_borrow) {
         const child = t.getRefLikeChild() orelse return false;
-        return pointeeInInner(c, lent_t, child, 0, false);
+        return pointeeInInner(c, lent_t.t, child, 0, lent_t.in_elems);
     }
     if (t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl)) {
-        return pointeeInInner(c, lent_t, t.sym().instance.?.params[0].asPtr(*cy.Type), 0, false);
+        return pointeeInInner(c, lent_t.t, t.sym().instance.?.params[0].asPtr(*cy.Type), 0, lent_t.in_elems);
     }
     switch (t.kind()) {
         .struct_t => {
@@ -9108,6 +9169,7 @@ fn pointeeInInner(c: *cy.Chunk, t: *cy.Type, p: *cy.Type, depth: usize, in_elems
         .vector => return pointeeInInner(c, t.cast(.vector).elem_t, p, depth + 1, in_elems),
         .partial_vector => return pointeeInInner(c, t.cast(.partial_vector).elem_t, p, depth + 1, in_elems),
         .option => return pointeeInInner(c, t.cast(.option).child_t, p, depth + 1, in_elems),
+        .borrow, .ex_borrow => return pointeeInInner(c, t.getRefLikeChild() orelse return true, p, depth + 1, true),
         .choice, .result => {
             for (t.cases().?) |case| {
                 if (pointeeInInner(c, case.payload_t, p, depth + 1, in_elems)) return true;
@@ -9138,6 +9200,7 @@ fn dynInInner(c: *cy.Chunk, t: *cy.Type, trait: *cy.types.GenericTrait, depth: u
         .vector => return dynInInner(c, t.cast(.vector).elem_t, trait, depth + 1, in_elems),
         .partial_vector => return dynInInner(c, t.cast(.partial_vector).elem_t, trait, depth + 1, in_elems),
         .option => return dynInInner(c, t.cast(.option).child_t, trait, depth + 1, in_elems),
+        .borrow, .ex_borrow => return dynInInner(c, t.getRefLikeChild() orelse return true, trait, depth + 1, true),
         .choice, .result => {
             for (t.cases().?) |case| {
                 if (dynInInner(c, case.payload_t, trait, depth + 1, in_elems)) return true;
@@ -9192,6 +9255,8 @@ fn holdsInnerList(c: *cy.Chunk, t: *cy.Type, depth: usize, in_elems: bool) bool 
         .vector => return holdsInnerList(c, t.cast(.vector).elem_t, depth + 1, in_elems),
         .partial_vector => return holdsInnerList(c, t.cast(.partial_vector).elem_t, depth + 1, in_elems),
         .option => return holdsInnerList(c, t.cast(.option).child_t, depth + 1, in_elems),
+        // The target of a borrow in the value can be an element of a list (`WH{h: &hs.*[0]}`, N-370).
+        .borrow, .ex_borrow => return holdsInnerList(c, t.getRefLikeChild() orelse return false, depth + 1, true),
         .choice, .result => {
             for (t.cases().?) |case| {
                 if (holdsInnerList(c, case.payload_t, depth + 1, in_elems)) return true;

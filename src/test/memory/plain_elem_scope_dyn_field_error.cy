@@ -29,7 +29,7 @@ fn main():
     show(&ys, &&xs[1])
 
 --cytest: error
---CompileError: `w` keeps a borrow of a trait object that `pair` returns, which can point into a list inside an element of a list that it is lent. What such a borrow points to cannot be marked. Keep a borrow of the type itself, or call the method before the list can change.
+--CompileError: `w` holds a borrow of a trait object that can point into a list inside an element of a list that `pair` is lent. What such a borrow points to cannot be marked. Keep a borrow of the type itself.
 --
 --@MainPath():21:10:
 --    w := pair(o)

@@ -26,7 +26,7 @@ fn main():
     show(&ys, &&xs[1])
 
 --cytest: error
---CompileError: `d` keeps a borrow of a trait object that `one` returns, which can point into a list inside an element of a list that it is lent. What such a borrow points to cannot be marked. Keep a borrow of the type itself, or call the method before the list can change.
+--CompileError: `d` holds a borrow of a trait object that can point into a list inside an element of a list that `one` is lent. What such a borrow points to cannot be marked. Keep a borrow of the type itself.
 --
 --@MainPath():18:10:
 --    d := one(o)

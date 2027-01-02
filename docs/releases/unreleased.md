@@ -334,6 +334,9 @@
 - 안쪽 리스트를 가리키는 `scope` 결과를 지역에 담지 않고 그 리스트를 해제할 수 있는 배타 빌림과 같이 넘기면(`usr(first(o), p)`)
   해제된 메모리를 읽었다(N-370). 이제 호출 동안 결과가 가리키는 곳을 표시해 'Cannot change ... while a call or a loop up
   the stack borrows `first(o)` ...' panic이 난다.
+- 벡터 · 리스트 원소의 case payload 빌림을 지역에 담으면(`p := &arr[0].!s`) 참조를 말하는 잘못된 문구 '... borrows a place behind a
+  reference that is read with a call or an index, ...'로 거부됐다(N-368). 이제 받아들이고, 그 원소를 바꾸면 빌림 검사 오류나
+  panic이 난다.
 - 빌림을 담은 벡터의 원소로 안쪽 리스트를 빌리거나(`v[1].span()`, `for v[1].* |x|`) 빌림을 가진 struct를 빌려 준 `scope` 함수의
   결과를 담으면(`qq(&b).span()`, `wf(WH{h: &hs.*[0]})`) 해제된 메모리를 읽었다(N-370). 이제 그 리스트를 표시해 panic한다.
 - Windows에서 `os.cmd`가 종료 코드의 아래 8비트만 돌려줘서 `exit 256`이 0, 곧 성공이었다(`run`이 오류를 내지 않음).

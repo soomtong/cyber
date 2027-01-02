@@ -6591,6 +6591,17 @@ fn findAnchor(place: *ir.Expr) ?*ir.Expr {
                     anchor = cur;
                     continue;
                 }
+                // The payload of a case (`arr[0].!s`) is in the place of the choice, which can change its case like
+                // an option (N-368).
+                if (inner.code == .unwrap_addr) {
+                    const choice = inner.cast(.unwrap_addr).choice;
+                    if (choice.code != .address_of) return anchor;
+                    const at = choice.cast(.address_of).expr;
+                    if (anchor == cur) anchor = at;
+                    cur = at;
+                    through_nz = true;
+                    continue;
+                }
                 if (inner.type.kind() == .pointer) return anchor;
                 return null;
             },

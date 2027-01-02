@@ -1887,7 +1887,7 @@ print(arr[1..=2])   --> {2, 3}
 A capture by borrow of a case payload (`switch arr[0]: case .s |&x|` of `[2]C` for a `C` with payloads) marks the
 memory of the control until the last use of the capture, as a borrow into the buffer of a list does. The control can
 be read through a borrow (`switch e.*` of `e := &arr[0]`) or be a payload itself (`arr[0].!inner`, `arr[0].?`). A
-local that keeps a borrow of such an element of a vector, or into its payload (`e := &arr[0]`,
+local that keeps a borrow of such an element of a vector, or into its payload (`e := &arr[0]`, `p := &arr[0].!s`,
 `p := switch arr[0]: case .s |&x| => x`, `p := pay(&arr[0])`), marks the element until its last use, and a call that
 takes one (`g(&arr[0].!s, &arr)`) marks it while it runs. A reorder meanwhile panics, as for the elements of a list.
 This holds for a vector behind a borrow parameter or a field of `self` too (`pay(&a[0])` of `a &[2]C`,

@@ -1203,6 +1203,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/map_str_field_key_panic.cy");
     run.case("memory/map_str_key_branch.cy");
     run.case("memory/plain_elem_buffer_marks.cy");
+    run.case("memory/payload_local_borrow_copy_panic.cy");
+    run.case("memory/payload_local_borrow.cy");
     run.case("memory/plain_elem_scope_dyn_marks.cy");
     run.case("memory/plain_elem_scope_struct_borrow_span_panic.cy");
     run.case("memory/plain_elem_vector_borrow_loop_panic.cy");

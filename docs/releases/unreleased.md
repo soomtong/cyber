@@ -121,6 +121,9 @@
 
 ## 표준 모듈
 
+- 새 모듈 `xml`(순수 Cyber): `parse` → `Element`(`name` · `attrs` · `children` · `ns`), `find` · `find_all`(`*` ·
+  `//` · `{uri}local` · `[@a]` · `[@a='v']` · `[n]`), `text` · `all_text` · `attr`, 이벤트 `reader`, `encode`(`indent` ·
+  `declaration`). 선언이 있는 DTD는 `error.Dtd`, 엔티티는 미리 정의된 다섯과 문자 참조만(엔티티 폭탄 · XXE 없음).
 - 새 모듈 `archive`: tar · tar.gz · zip 쓰기와 읽기, tar.zst · tar.xz 읽기. `create` · `extract` · `list` ·
   `open`(항목 반복, `read` · `read_part`) · `writer`(`add_path` · `add_bytes` · `add_dir` · `finish`). `extract`는 절대
   경로 · `..` · 링크 경유 · 바깥 링크를 `error.UnsafePath`로 거절하고, 크기 4 GiB · 항목 100000개 한도(`error.TooBig`).

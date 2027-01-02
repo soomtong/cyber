@@ -269,6 +269,8 @@
   - 비트 OR은 `||`, AND는 `&&`다. 전역 변수는 `global g int = 5`로 선언한다. `var x = 0`은 문법 오류다(`x := 0`).
   - `out.* += fut.await()`는 await 전에 `out.*`를 읽는다. `!else`는 붙여 쓸 때만 통한다. `os.parseArgs`는
     `-name=value`만 받는다.
+  - `list[i].field += x`는 더할 때마다 `field` 목록을 통째로 복사한다. 반복문 안에서 쓰면 제곱이다
+    (`xml` 트리 만들기에서 4만 형제가 57초). `list[i].field.append(x)`나 `fn (&&T)` 메서드로 제자리에서 더한다.
 
 ## 알려진 한계
 

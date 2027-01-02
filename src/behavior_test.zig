@@ -1932,6 +1932,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/csv_strict.cy");
     run.case("modules/csv_options_panic.cy");
     run.case("modules/toml.cy");
+    run.case("modules/xml.cy");
     run.case("modules/binary.cy");
     run.case("modules/binary_range_panic.cy");
     run.case("modules/binary_endian_error.cy");

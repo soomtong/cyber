@@ -40,6 +40,7 @@ prints every signature.
 | --- | --- |
 | [json](json.md) | JSON and JSON Lines. |
 | [toml](toml.md) | TOML configuration files. |
+| [xml](xml.md) | XML: a tree, short paths, events, and writing, with no DTD. |
 | [toon](toon.md) | TOON, a compact text format for data. |
 | [csv](csv.md) | CSV and TSV tables. |
 | [cbor](cbor.md) | CBOR, a binary format. |

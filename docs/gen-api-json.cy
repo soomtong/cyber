@@ -291,6 +291,7 @@ std_mods := []ModulePair{
     {path: '../src/std/compress.cy', section: 'compress'},
     {path: '../src/std/archive.cy', section: 'archive'},
     {path: '../src/std/toml.cy', section: 'toml'},
+    {path: '../src/std/xml.cy', section: 'xml'},
 }
 
 types := []TypeEntry{}

@@ -9133,6 +9133,7 @@ fn (&Box[]) dup() -> T:
   * [URLs.](#urls)
   * [JSON and TOON.](#json-and-toon)
   * [CSV.](#csv)
+  * [XML.](#xml)
   * [Binary data.](#binary-data)
   * [CBOR.](#cbor)
   * [CoAP.](#coap)
@@ -11081,6 +11082,49 @@ spec := toml.decode(Spec, '[[columns]]\nname = "id"\nkind = "int"\n')!
 print(column(spec.columns[0])!.kind)                       --> Kind.int
 print(column({name: 'x', kind: 'date'}).unwrap_error())    --> error.UnknownKind
 ```
+
+### XML.
+The `xml` module parses XML 1.0 into a tree of elements, finds elements with short paths, and writes a tree back (Python's `xml.etree.ElementTree`, Go's `encoding/xml`). It is written in Cyber, so it also runs in isolated VMs and in the browser.
+
+`xml.parse(src)` returns the root element. `find` and `find_all` take a small part of XPath, and `text` and `attr` read what is inside:
+```cy
+use xml
+
+feed := xml.parse('<feed><entry id="1"><title>Hello</title></entry><entry id="2"><title>Bye</title></entry></feed>')!
+for feed.find_all('entry') |e|:
+    print('%{e.attr("id").?}: %{e.find("title").?.text()}')
+--> 1: Hello
+--> 2: Bye
+print(feed.find("entry[@id='2']/title").?.text())    --> Bye
+print(feed.find('entry[1]').?.attr('id').?)         --> 1
+```
+- A path is steps between `/`: a name as written (`item`, `soap:Body`), `*`, `.`, `{uri}local` for a name in a namespace and `{uri}*` for any element of one. `//` finds the next step at any depth (`.//item`), in document order. The predicates `[@id]`, `[@id='7']` and `[2]` pick among the matches; a position counts from 1 among the elements that pass the other predicates. A path outside these rules panics.
+- `text()` joins the texts of the element itself, and `all_text()` also takes those of the elements inside it. `elements()` lists the child elements, and `children` holds the `xml.Node` values: `element`, `text` and `comment`.
+- An element that holds only elements and whitespace, as in an indented document, loses its whitespace texts. An element with other text keeps them, so `<p>big <b>red</b> <i>car</i></p>` keeps the space between `b` and `i`; `<p><b>big</b> <i>car</i></p>` has no other text and loses it, so read a document of mixed content such as XHTML with `whitespace: true`. Comments are left out. `xml.ParseOptions` keeps both: `{whitespace: true, comments: true}`. A CDATA section becomes text, joined with the text around it.
+- An element keeps its name as written, with its prefix, and `ns` holds the URI of its namespace. A prefix that is not bound is `error.Syntax`.
+
+A DTD with declarations (`<!DOCTYPE x [ ... ]>`) is `error.Dtd`, so no entity expands: the entity bombs and the external entities (XXE) of other parsers cannot happen. A DOCTYPE with only a public or system name, as in a property list or XHTML, is skipped, and nothing is fetched. Only the five entities `&lt;`, `&gt;`, `&amp;`, `&quot;` and `&apos;` and character references are read. A document that is not well-formed is `error.Syntax`, and `xml.parse(src, opts, &&diag)` says where. A declared encoding other than UTF-8 is `error.Encoding`, unless the document holds only ASCII and the encoding is one of the single-byte encodings such as `ISO-8859-1`, as in old feeds. Elements nest to 256 levels, or `max_depth`.
+
+`xml.reader(src)` gives the events of a document one at a time, for a large document or one where only a few elements matter. `xml.encode(el)` writes a tree, with `{indent: '  ', declaration: true}` for an indented document with the XML declaration:
+```cy
+use xml
+
+var doc xml.Element = xml.element('config')
+doc.set_attr('version', '2')
+doc.add(xml.element('name', 'a < b'))
+print(xml.encode(doc)!)    --> <config version="2"><name>a &lt; b</name></config>
+
+r := xml.reader('<log><e level="warn">disk</e><e level="info">ok</e></log>')
+while r.next()! |ev|:
+    switch ev:
+        case .start |el|:
+            if el.attr('level') |level|:
+                print(level)
+        else: pass
+--> warn
+--> info
+```
+Indentation goes only into elements without text, so a text never gains whitespace. A name that is not an XML name, a comment with `--` and a control character are `error.Invalid`.
 
 ### Binary data.
 The `binary` module reads and writes numbers in bytes, as file formats and network protocols store them (Go's `encoding/binary`, Python's `struct`, Node's `Buffer.readUInt32LE`):

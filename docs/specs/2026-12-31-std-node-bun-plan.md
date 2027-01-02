@@ -285,5 +285,5 @@
 - [x] 4.5 DNS 질의(2027-01-01, 새 모듈 `dns`, `project_std_dns.md`. Windows 서버 목록은 Windows PC에서 확인 남음)
 - [x] 4.6 WebSocket 클라이언트
 - [ ] 4.7 PTY(std 내장, `expect`는 나중에 패키지): POSIX 끝(`os.Cmd.start_pty`, 2027-01-02), Windows ConPTY 작성(Windows PC 확인 대기)
-- [ ] 4.8 `xml`(std 내장)
+- [x] 4.8 `xml`(2027-01-02, 새 모듈, `project_std_xml.md`. 순수 Cyber, 트리 · 이벤트 · 경로 · 직렬화, DTD 거절)
 - [ ] 4.9 S3(공식 패키지로 미룸, 패키지 시스템 논의 뒤)

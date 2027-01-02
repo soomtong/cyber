@@ -250,3 +250,4 @@
 - [http_server_stream](project_http_server_stream.md) — `http_server` 스트리밍 응답 `Response.stream`, SSE `events`, 101 뒤 `takeover`와 `websocket.upgrade`
 - [os_pty](project_os_pty.md) — `os.Cmd.start_pty` → `os.Pty`: 새 세션 · 제어 터미널로 fork · exec, 청크 `read`와 `read(timeout)`, hangup 뒤 그룹 `SIGKILL`, `expect`는 패키지
 - [std_archive](project_std_archive.md) — 새 모듈 `archive`: tar · tar.gz · zip `extract` · `create` · `open` · `writer`, Zig는 형식 · Cyber는 정책, Python `data` 필터보다 좁은 풀기 안전 · 크기 · 항목 한도
+- [std_xml](project_std_xml.md) — 새 모듈 `xml`(순수 Cyber): 트리 · 이벤트 · ElementTree식 작은 경로 · 직렬화, 선언 있는 DTD는 `error.Dtd`, 엔티티는 다섯과 문자 참조만

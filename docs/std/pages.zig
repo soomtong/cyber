@@ -49,4 +49,5 @@ pub const pages = [_]Page{
     .{ .name = "toml", .text = @embedFile("toml.md") },
     .{ .name = "toon", .text = @embedFile("toon.md") },
     .{ .name = "url", .text = @embedFile("url.md") },
+    .{ .name = "xml", .text = @embedFile("xml.md") },
 };

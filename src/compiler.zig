@@ -43,6 +43,7 @@ const numeric_mod = @import("std/numeric.zig");
 const compress_mod = @import("std/compress.zig");
 const tls_mod = @import("std/tls.zig");
 const toml_mod = @import("std/toml.zig");
+const xml_mod = @import("std/xml.zig");
 const path_mod = @import("std/path.zig");
 const random_mod = @import("std/random.zig");
 const retry_mod = @import("std/retry.zig");
@@ -2878,6 +2879,7 @@ const mods = std.StaticStringMap(ModuleEntry).initComptime(.{
     .{"compress", ModuleEntry{.bind = &compress_mod.bind}},
     .{"tls", ModuleEntry{.bind = &tls_mod.bind}},
     .{"toml", ModuleEntry{.bind = &toml_mod.bind}},
+    .{"xml", ModuleEntry{.bind = &xml_mod.bind}},
 });
 
 /// The names of the standard modules of the default loader.

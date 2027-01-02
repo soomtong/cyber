@@ -1807,6 +1807,7 @@ fn (&Slice[]) @deinit():
         base := slice_buffer_elems(T, buf)
         count := slice_buffer_count(buf).*
         check_drop(T, base, count)
+        check_free(buf)
         for 0..count |i|:
             @destruct(T, base + i)
     #else type.borrow_marked(T):
@@ -1814,6 +1815,7 @@ fn (&Slice[]) @deinit():
         if buf == none: return
         if !@isUniqueRef(buf): return
         check_drop(T, slice_buffer_elems(T, buf), slice_buffer_count(buf).*)
+        check_free(buf)
     #else:
         check_free(@unsafeCast(Ptr[RawBuffer[byte]], self.buf))
 
@@ -2082,7 +2084,8 @@ fn (&Slice[]) drop_tail():
 -- element of another list marks it (`o.*[1][0]` of `o &[][]int`), and a slice reached through a borrow can release
 -- it (`p.* = {}` of `p &&[]int`, N-239). The check runs only when some mark is alive, and it looks at the buffer only
 -- when no other value holds it (`core.zig` `borrowCheck2`). Its count of elements is not kept for plain data, so all
--- of its room is checked.
+-- of its room is checked, with the count in its header: a local span of managed elements marks only that
+-- (`s := o.*[1].span()`, N-369), so that a write through the span is not checked against it.
 -fn check_free(buf Ptr[RawBuffer[byte]]):
     if buf != none:
         @borrow_check(@unsafeCast(int, buf), 0, '\x02the elements of a list')
@@ -2118,8 +2121,7 @@ fn (&&Slice[]) reserve_own(new_cap int):
     #if type.runs_script(T):
         _ns := @no_suspend_scope()
     check_drop(T, self.ptr, self._len)
-    #if !type.borrow_marked(T):
-        check_free(@unsafeCast(Ptr[RawBuffer[byte]], self.buf))
+    check_free(@unsafeCast(Ptr[RawBuffer[byte]], self.buf))
     new_cap = compute_new_cap(self.header, new_cap)
     buf := new_slice_buffer(T, new_cap)
     raw := @unsafeCast(Ptr[RawBuffer[byte]], buf)

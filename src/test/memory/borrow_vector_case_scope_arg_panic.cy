@@ -17,13 +17,13 @@ fn main():
 --panic: Cannot change `the order of the elements` while a call or a loop up the stack borrows `arr[0]`, which shares its memory, because the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
---core:8977:13 Span.reorder_buf:
+--core:8979:13 Span.reorder_buf:
 --            @borrow_check_reorder(@unsafeCast(int, self.base), self.length * type.size(T), 'the order of the elements', type.id(T))
 --            ^
---core:3033:12 Span.reverse:
+--core:3035:12 Span.reverse:
 --    buf := self.reorder_buf()
 --           ^
---core:7384:5 Vector.reverse:
+--core:7386:5 Vector.reverse:
 --    self[0..].reverse()
 --    ^
 --@MainPath():10:5 g:

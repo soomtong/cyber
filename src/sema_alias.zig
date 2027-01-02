@@ -8380,7 +8380,14 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
         // is marked where it is taken (`isMarkedSpan`). Marking the elements for the span would make a write through
         // the span itself panic (`s.set(v)`, `project_case_payload_borrows.md`). A span inside an element
         // (`s := xs[0].span()`) still marks the elements: a write of that element frees what the span reads.
-        if (elems and spanOfElems(c, p.init, cur)) continue;
+        if (elems and spanOfElems(c, p.init, cur)) {
+            // Such a span of a list inside an element of another list (`s := o.*[1].span()` of `o &[][]str`) can lose
+            // its buffer through a borrow of the same slice (`p.* = {}`), which the mark of its header catches (N-369).
+            if (place_idx < branch_start and isManagedSlice(c, cur.type) and (try sliceOfPlace(c, cur)) != null) {
+                try holdSliceHeader(c, p, place, cur, writes, hold_slot, unslotted, &group, &would_mark);
+            }
+            continue;
+        }
         while (if (elems) cur else try sliceOfPlace(c, cur)) |slice| {
             elems = false;
             cur = slice;
@@ -8618,6 +8625,42 @@ fn holdPlainElems(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, cur: *ir.
     }
     const first: sema.LocalId = @intCast(c.varStack.items.len);
     _ = try markRange(c, range, place.ex, true, place.node, null);
+    try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
+    try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
+}
+
+/// `holdSliceBuffers` for a local span of the elements of a managed slice inside an element of another list
+/// (`s := o.*[1].span()`). Marking the elements would make a write through the span panic (`spanOfElems`), so the mark
+/// covers the count in the header of the buffer, which only a release or a move of the buffer checks (`check_free` in
+/// `core.cy`, N-369).
+fn holdSliceHeader(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, slice: *ir.Expr, writes: usize,
+    hold_slot: ?sema.LocalId, unslotted: bool, group: *std.ArrayListUnmanaged(SlotRange), would_mark: *bool) !void {
+    // A path that cannot be read again (`hh.elems()[0].tags.span()`) is not marked: the span cannot tell where the
+    // header is, and the outer list is marked as before (N-369, still open for it).
+    if (!slicePath(c, slice, null) or !liveSlicePath(c, slice) or !slicePath(c, slice, writes) or rootWritten(c, slice, writes)) return;
+    if (c.alias_mark_sink != null) return;
+    if (unslotted) {
+        would_mark.* = true;
+        return;
+    }
+    const fields = slice.type.fields().?;
+    const buf_idx: u8 = for (fields, 0..) |f, i| {
+        if (std.mem.eql(u8, f.sym.head.name(), "buf")) break @intCast(i);
+    } else return error.Unexpected;
+    const rec = try clonePathHere(c, slice, true);
+    const buf = try c.ir.newExpr(.field, fields[buf_idx].type, place.node, .{ .rec = rec, .idx = buf_idx });
+    const buf_addr = (try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(buf), c.sema.i64_t, place.node)).ir;
+    const eight = try sema_lit.semaConst(c, 8, c.sema.i64_t, place.node);
+    const addr = try c.ir.newExpr(.add, c.sema.i64_t, place.node, .{ .left = buf_addr, .right = eight.ir });
+    const size = try sema_lit.semaConst(c, 8, c.sema.i64_t, place.node);
+    var range: [2]*ir.Expr = .{ addr, size.ir };
+    if (condUsable(c, place.cond)) range = try guardRange(c, range, place.cond, hold_slot != null, place.node);
+    if (hold_slot != null) {
+        try group.append(c.alloc, .{ .range = range, .ex = false, .node = place.node });
+        return;
+    }
+    const first: sema.LocalId = @intCast(c.varStack.items.len);
+    _ = try markRange(c, range, false, true, place.node, null);
     try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
     try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
 }

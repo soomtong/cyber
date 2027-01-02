@@ -17,13 +17,13 @@ fn main():
 --panic: Cannot change `the order of the elements` while a local borrows `firstp(&ps)`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
---core:8977:13 Span.reorder_buf:
+--core:8979:13 Span.reorder_buf:
 --            @borrow_check_reorder(@unsafeCast(int, self.base), self.length * type.size(T), 'the order of the elements', type.id(T))
 --            ^
---core:3033:12 Span.reverse:
+--core:3035:12 Span.reverse:
 --    buf := self.reorder_buf()
 --           ^
---core:7384:5 Vector.reverse:
+--core:7386:5 Vector.reverse:
 --    self[0..].reverse()
 --    ^
 --@MainPath():13:5 main:

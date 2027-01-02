@@ -9,10 +9,10 @@ xs.ensure_unused_cap(9223372036854775807)
 --core:34:9 alloc[int]:
 --        panic('Invalid allocation length %{n}.')
 --        ^
---core:3485:20 Array.ensure_cap:
+--core:3487:20 Array.ensure_cap:
 --        new_buf := alloc(T, final_cap).ptr
 --                   ^
---core:3506:5 Array.ensure_unused_cap:
+--core:3508:5 Array.ensure_unused_cap:
 --    self.ensure_cap(if (unused > (1 << 60)) unused else self.length + unused)
 --    ^
 --@MainPath():3:1 main:

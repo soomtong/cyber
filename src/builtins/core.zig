@@ -1778,8 +1778,9 @@ fn borrowCheck2(t: *cy.Thread, addr_: usize, size_: usize, what_: []const u8, wi
         if (obj.rc() != 1) return C.RetOk;
         const nbytes: usize = @intCast(obj.raw_buffer.len);
         if (nbytes <= 8) return C.RetOk;
-        addr = addr_ + 16;
-        size = nbytes - 8;
+        // The count in the header (`addr + 8`) and the room for the elements after it.
+        addr = addr_ + 8;
+        size = nbytes;
         return borrowCheck2(t, addr, size, what_[1..], within_ok);
     }
     const case_change = what_.len > 0 and what_[0] == 1;

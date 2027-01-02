@@ -11,7 +11,7 @@ t({1, 0, 2}, {0, 1, 2}, 8, 9)
 --core:270:5 panic_oob:
 --    panic('The index %{x} is out of bounds.')
 --    ^
---core:1822:9 Slice.@index_addr:
+--core:1824:9 Slice.@index_addr:
 --        panic_oob(idx)
 --        ^
 --@MainPath():4:11 t:

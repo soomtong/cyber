@@ -448,6 +448,9 @@
   없으면(`r := &o.*[k + 1][0]`) 지역이 가진 빌림으로 표시하고, 빌림이 다른 값 안에 있으면 '... borrows into the
   elements of a list inside an element of another list, and the inner list cannot be found again after the statement,
   ...' 오류다.
+- 다른 리스트 원소 안의 관리 원소 리스트를 span으로 지역에 담으면(`s := o.*[1].span()`, `o &[][]str`) 빌림을 거친
+  안쪽 리스트의 해제 · 성장(`p.* = {}`, `p.append(v)`) 뒤에 해제된 메모리를 읽었다(N-369). 이제 버퍼 헤더를 표시해
+  '... Cannot change `the elements of a list` while a local borrows ...'로 panic한다. span을 거친 쓰기는 그대로 된다.
 - 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담을 때, 함수가 리스트 원소 안을 돌려주지 않아도
   (`c := cnt(gp)`, `cnt`는 `&t.n`을 돌려줌) `P`에 리스트의 리스트가 있으면 '... cannot be found again ...'로
   거부했다(N-352). 이제 본문 검사 뒤 함수 요약(`Func.scope`)을 보고, 원소 안을 돌려줄 수 있을 때만(다른 함수를 거쳐도)

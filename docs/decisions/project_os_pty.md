@@ -70,8 +70,9 @@
     읽힐 때까지 닫기가 기다리므로 읽기 스레드가 도는 동안 닫는다). 표준 핸들은 넘기지 않는다(`STARTF_USESTDHANDLES`에
     빈 핸들: 리디렉션된 이 프로세스의 핸들을 자식이 잡지 않게). 명령줄은 Zig `spawn`과 같은 규칙으로 만들고, 배치
     파일은 `cmd.exe`의 분해 규칙 때문에 거절한다(`error.InvalidArgument`). `kill`은 `TerminateProcess(1)`, 크기는
-    `COORD` 한도 32767. fiber에는 기다릴 fd가 없어 10 ms마다 본다. 쓰기는 한 번에 64 KiB, 파이프가 찰 때의 시간 제한은
-    없다(콘솔 호스트가 입력을 늘 읽는다; 출력 10 MiB가 안 읽히면 예외라 문서에 적음). Fable 리뷰 반영: 닫는 중에는
+    `COORD` 한도 32767. fiber에는 기다릴 fd가 없어 10 ms마다 본다. 쓰기는 한 번에 4 KiB로 사이마다 시간 제한 · 정지
+    요청을 본다. 콘솔 호스트는 입력을 늘 읽고, 막히는 것은 출력 버퍼(10 MiB)가 찼을 때뿐이라 그때의 쓰기는
+    `error.TooBig`(보안 리뷰 지적). Fable 리뷰 반영: 닫는 중에는
     읽기 스레드가 상한에서 기다리지 않고 넘치는 것을 버린다(아니면 옛 Windows의 `ClosePseudoConsole`이나 join이 영구
     대기). 0바이트 읽기는 끝이 아니고, 메모리 부족은 청크를 버리고 계속 읽는다. 끝난 뒤 쓰기는 `error.BrokenPipe`.
     확장자 없는 경로는 `PATHEXT`로 찾고 상대 경로는 `dir` 기준(POSIX와 같게). Windows PC에서 확인 대기.

@@ -18,6 +18,8 @@ const gpa = std.heap.c_allocator;
 
 /// One read returns at most this many bytes.
 const read_chunk = 64 * 1024;
+/// One write writes at most this many bytes.
+const write_part = 4 * 1024;
 /// The reader thread stops reading while the buffer holds this much, as `read_all` returns at most this much.
 const buffer_max = 10 * 1024 * 1024;
 
@@ -539,9 +541,9 @@ pub fn read(t: *C.Thread, id: i64, ms: i64) void {
     }
 }
 
-/// `_pty_write` on Windows. Writes at most 64 KiB, and waits for the pipe: an anonymous pipe has no wait with a time
+/// `_pty_write` on Windows. Writes at most 4 KiB and waits for the pipe: an anonymous pipe has no wait with a time
 /// limit. The console host reads its input all the time, unless its output waits for room in a full buffer (10 MiB
-/// that nobody read). Then the write waits until a read makes room, which only another thread or fiber can do.
+/// that nobody read), which is `too_big` here.
 pub fn write(t: *C.Thread, id: i64, text: []const u8) void {
     const p = get(id) orelse return ret(t, "", 0, .invalid_argument);
     if (overTime(p)) return ret(t, "", 0, .timed_out);
@@ -549,8 +551,18 @@ pub fn write(t: *C.Thread, id: i64, text: []const u8) void {
     // After the end of the program, the input would go to a console that nobody reads, as POSIX says with
     // `error.BrokenPipe`.
     if (p.pc == null or !p.running()) return ret(t, "", 0, .broken_pipe);
+    // A full output buffer stops the console host, which then reads no input, and a write would wait for it. That is
+    // `error.TooBig`, as when a write on POSIX cannot keep the output (`drain`).
+    {
+        const io = stdx.io();
+        p.lock.lockUncancelable(io);
+        const held = p.buf.items.len - p.head;
+        p.lock.unlock(io);
+        if (held >= buffer_max) return ret(t, "", 0, .too_big);
+    }
+    // Small parts, so that the time limit and the stop request of the VM are looked at between them.
     var n: u32 = 0;
-    const len: u32 = @intCast(@min(text.len, read_chunk));
+    const len: u32 = @intCast(@min(text.len, write_part));
     if (WriteFile(p.input, text.ptr, len, &n, null) == .FALSE) return ret(t, "", 0, .broken_pipe);
     ret(t, "", n, .none);
 }

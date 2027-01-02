@@ -1711,6 +1711,7 @@ fn test_types(run: *Runner) void {
     run.case("types/struct_too_many_fields_error.cy");
     run.case("types/struct_too_large_error.cy");
     run.case("types/vector_too_large_error.cy");
+    run.case("types/vector_elem_type_error.cy");
     run.case("types/value_size_limit.cy");
     run.case("types/struct_require_field_error.cy");
     run.case("types/struct_nested.cy");

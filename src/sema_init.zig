@@ -81,7 +81,7 @@ pub fn semaInitPartialVector(c: *cy.Chunk, vector_t: *cy.types.PartialVector, in
         defer c.literal_parts.items.len = parts_start;
         for (init_n.args.slice(), 0..) |arg_n, i| {
             const pending_start = c.borrow_pending.items.len;
-            var arg = try c.semaExprTarget(arg_n, vector_t.elem_t);
+            var arg = try c.semaExprCstr(arg_n, vector_t.elem_t);
             const part_owner = sema_borrow.borrowOwner(c, arg);
             owner = try noteElemOwner(c, owner, vector_t.elem_t, arg);
             arg = try sema_move.semaOwn(c, arg, arg_n);
@@ -117,7 +117,7 @@ pub fn semaInitVector(c: *cy.Chunk, vector_t: *cy.types.Vector, init_n: *ast.Ini
         defer c.literal_parts.items.len = parts_start;
         for (init_n.args.slice(), 0..) |arg_n, i| {
             const pending_start = c.borrow_pending.items.len;
-            var arg = try c.semaExprTarget(arg_n, vector_t.elem_t);
+            var arg = try c.semaExprCstr(arg_n, vector_t.elem_t);
             const part_owner = sema_borrow.borrowOwner(c, arg);
             owner = try noteElemOwner(c, owner, vector_t.elem_t, arg);
             arg = try sema_move.semaOwn(c, arg, arg_n);

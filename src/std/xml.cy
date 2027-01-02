@@ -19,6 +19,9 @@ const MaxDepth = 256
 --| The URI of the `xml` prefix, which is bound in every document.
 const XmlNamespace = 'http://www.w3.org/XML/1998/namespace'
 
+use math
+use meta
+
 --| The errors of `parse` and `Reader.next`. `Diag` tells where and why.
 type ParseError error:
     --| The input is not well-formed XML, or elements nest deeper than the limit.
@@ -30,18 +33,40 @@ type ParseError error:
     --| A DOCTYPE with declarations, which are not read.
     case Dtd
 
+--| The errors of `to` when the elements do not fit the type. `Diag.path` tells where.
+type ConvertError error:
+    --| A text that is not a value of the type: not a number, not a boolean or not a case of the enum.
+    case Type
+    --| A required field has no attribute, element or text: it has no default value and is neither an optional nor a
+    --| list.
+    case MissingField
+    --| A number does not fit the integer type.
+    case Overflow
+
+--| The errors of `decode`: `ParseError || ConvertError`.
+type Error error:
+    case Syntax
+    case Unicode
+    case Encoding
+    case Dtd
+    case Type
+    case MissingField
+    case Overflow
+
 --| The errors of `encode`.
 type EncodeError error:
     --| An element or attribute name that is not an XML name, a comment with `--` or a text with a character that XML
     --| cannot hold.
     case Invalid
 
---| Where and why parsing failed. `line` and `col` start at 1, and `col` counts bytes.
+--| Where and why parsing or converting failed. `line` and `col` start at 1, and `col` counts bytes. For `to`, `path`
+--| names the place, as `/catalog/book[2]/@id`, and `line` and `col` stay 0.
 type Diag:
     msg  str = ''
     line int = 0
     col  int = 0
     pos  int = 0
+    path str = ''
 
 type ParseOptions:
     --| Keeps the text nodes that hold only whitespace, such as the line breaks between elements.
@@ -1048,6 +1073,380 @@ fn (&&Reader) next() -> ParseError!?Event:
     _ = self.has_text.pop()
     self.close_scope()
     return name
+
+-- Conversion to Cyber values.
+
+--| Parses a document and converts its root element to `T`, see `to`.
+fn decode(%T type, src str) -> Error!T:
+    var diag Diag = {}
+    return decode(T, src, &&diag)
+
+--| Parses a document and converts its root element to `T`. On failure, `diag` tells where and why.
+fn decode(%T type, src str, diag &&Diag) -> Error!T:
+    root := parse(src, ParseOptions{}, diag)!
+    return to(T, &root, diag)
+
+--| Converts an element to `T`, as Go's `encoding/xml` does without tags. `T` is a struct, and each field takes what
+--| its name matches among the attributes and the child elements, by the local name without a prefix. A `_` of the
+--| field also matches a `-` of the name, so `last_name` reads `<last-name>`:
+--| - A field of `str`, `bool`, an integer, a float or an enum takes the attribute, or the text of the first child
+--|   element when there is no attribute. Numbers and booleans (`true`, `false`, `1`, `0`) may have spaces around
+--|   them, and a `str` is kept as written.
+--| - A field of a struct or of `Element` takes the first child element.
+--| - A field of a slice takes every child element of the name, in order, and is empty without one.
+--| - The field `_text` takes the text of the element itself, as `Element.text()` gives it.
+--| - An optional is `none` when nothing matches.
+--|
+--| A field that nothing matches takes its default value. Without one, it is `error.MissingField`. Attributes and
+--| elements that no field takes are left out, and so are comments and the order of the children.
+fn to(%T type, el &Element) -> ConvertError!T:
+    var diag Diag = {}
+    return to(T, el, &&diag)
+
+--| `to` with a `Diag`, whose `msg` and `path` tell why and where it failed.
+fn to(%T type, el &Element, diag &&Diag) -> ConvertError!T:
+    diag.* = {}
+    return to_el(T, el, diag) !else |err|:
+        diag.path = '/' + el.name + diag.path
+        return err
+
+-- On failure, `diag.path` is the place below `el`: `''` for `el` itself.
+-fn to_el(%T type, el &Element, diag &&Diag) -> ConvertError!T:
+    #if T == Element:
+        return el.*
+    #else T == str or T == bool or T == float or T == f32:
+        return scalar(T, el.text(), diag)
+    #else type.is_instance_of(T, Slice):
+        meta.error('`xml.to` takes a slice only as a field, found `' + type.name(T) + '`.')
+    #else type.is_instance_of(T, Map):
+        meta.error('`xml.to` does not support `' + type.name(T) + '`.')
+    #else:
+        #switch type.info(T):
+            #case .struct |info|:
+                -- Fields are initialized one by one. When one fails, it and the rest get zero values so that `res` is
+                -- whole and is destructed as usual.
+                var res T = undef
+                #for 0..info.fields.len() |i|:
+                    begin:
+                        #field := info.fields[i]
+                        -- A private field keeps a rule of its type, which a document must not set.
+                        #if field.private:
+                            meta.error('`xml.to` does not fill `' + type.name(T) + '`, which has the private field `' + field.name + '`.')
+                        #if field.name == '_text':
+                            check_text(field.type)
+                        #has_default := meta.has_field_default(T, field.name)
+                        if #{has_default} and !has_field(field.type, el, #{field.name}):
+                            #if has_default:
+                                @ptr_init(*meta.access(res, field.name), meta.field_default(T, field.name))
+                        else:
+                            elem := field_to(field.type, el, #{field.name}, diag) !else |err|:
+                                #for i..info.fields.len() |j|:
+                                    #rest := info.fields[j]
+                                    @ptr_init(*meta.access(res, rest.name), zero(rest.type))
+                                return err
+                            @ptr_init(*meta.access(res, field.name), elem)
+                return res
+            #case .option:
+                meta.error('`xml.to` takes an optional only as a field, found `' + type.name(T) + '`.')
+            #else:
+                return scalar(T, el.text(), diag)
+
+-- `_text` holds one text: a `str`, a number, a `bool`, an enum or an optional of one.
+-fn check_text(%T type):
+    #if T == str or T == bool or T == float or T == f32:
+        return
+    #else T == Element or type.is_instance_of(T, Slice) or type.is_instance_of(T, Map):
+        meta.error('The field `_text` takes a text, found `' + type.name(T) + '`.')
+    #else:
+        #switch type.info(T):
+            #case .option |info|:
+                check_text(info.child)
+            #case .int:
+                return
+            #case .raw:
+                return
+            #case .enum:
+                return
+            #else:
+                meta.error('The field `_text` takes a text, found `' + type.name(T) + '`.')
+
+-- Whether `name` of an attribute or an element matches the field `field`, whose `_` may be written `-`.
+-fn matches(name str, field str) -> bool:
+    var local str = name
+    if name.index(':') |i|:
+        local = name[i+1..]
+    if local == field:
+        return true
+    if local.len() != field.len() or !field.contains('_'):
+        return false
+    for 0..local.len() |i|:
+        a, b := local[i], field[i]
+        if a != b and !(b == '_' and a == '-'):
+            return false
+    return true
+
+-- Whether a field of `T` named `name` finds something in `el`.
+-fn has_field(%T type, el &Element, name str) -> bool:
+    if name == '_text':
+        return el.text().len() > 0
+    #if T == Element or type.is_instance_of(T, Slice):
+        return has_child(el, name)
+    #else T == str:
+        return has_attr(el, name) or has_child(el, name)
+    #else T == bool or T == float or T == f32:
+        return has_attr(el, name) or has_text_child(el, name)
+    #else:
+        #switch type.info(T):
+            #case .option |info|:
+                return has_field(info.child, el, name)
+            #case .struct:
+                return has_child(el, name)
+            #else:
+                return has_attr(el, name) or has_text_child(el, name)
+
+-fn has_attr(el &Element, name str) -> bool:
+    for el.attrs |a|:
+        if !is_xmlns(a.name) and matches(a.name, name):
+            return true
+    return false
+
+-- A namespace declaration, which no field takes.
+-fn is_xmlns(name str) -> bool:
+    return name == 'xmlns' or name.starts_with('xmlns:')
+
+-- An empty element, as `<year/>`, holds no number: an optional is then `none` and a default is used.
+-fn has_text_child(el &Element, name str) -> bool:
+    for el.children |c|:
+        switch c:
+            case .element |e|:
+                if matches(e.name, name):
+                    return e.text().len() > 0
+            else: pass
+    return false
+
+-fn has_child(el &Element, name str) -> bool:
+    for el.children |c|:
+        switch c:
+            case .element |e|:
+                if matches(e.name, name):
+                    return true
+            else: pass
+    return false
+
+-fn field_to(%T type, el &Element, name str, diag &&Diag) -> ConvertError!T:
+    #if T == Element:
+        return child_to(T, el, name, false, diag)
+    #else T == str or T == bool or T == float or T == f32:
+        return scalar_field(T, el, name, diag)
+    #else type.is_instance_of(T, Slice):
+        var res T = {}
+        #Elem := type.of(res[0])
+        k := 0
+        for el.children |c|:
+            switch c:
+                case .element |e|:
+                    if matches(e.name, name):
+                        k += 1
+                        v := to_el(Elem, &e, diag) !else |err|:
+                            diag.path = '/%{e.name}[%{k}]' + diag.path
+                            return err
+                        res.append(v)
+                else: pass
+        return res
+    #else:
+        #switch type.info(T):
+            #case .option |info|:
+                if !has_field(info.child, el, name):
+                    return none
+                payload := field_to(info.child, el, name, diag)!
+                return payload
+            #case .struct:
+                return child_to(T, el, name, false, diag)
+            #else:
+                return scalar_field(T, el, name, diag)
+
+-- A field of a value that one text holds: the text of `el`, an attribute or the text of a child element.
+-fn scalar_field(%T type, el &Element, name str, diag &&Diag) -> ConvertError!T:
+    if name == '_text':
+        text := el.text()
+        #if T != str:
+            if text.len() == 0:
+                diag.msg = 'Missing the text of the element.'
+                return error.MissingField
+        return scalar(T, text, diag) !else |err|:
+            diag.path = '/text()'
+            return err
+    for el.attrs |a|:
+        if !is_xmlns(a.name) and matches(a.name, name):
+            return scalar(T, a.value, diag) !else |err|:
+                diag.path = '/@' + a.name
+                return err
+    return child_to(T, el, name, true, diag)
+
+-- The first child element that matches `name`, converted.
+-fn child_to(%T type, el &Element, name str, attrs bool, diag &&Diag) -> ConvertError!T:
+    for el.children |c|:
+        switch c:
+            case .element |e|:
+                if matches(e.name, name):
+                    return to_el(T, &e, diag) !else |err|:
+                        diag.path = '/' + e.name + diag.path
+                        return err
+            else: pass
+    diag.path = ''
+    diag.msg = if (attrs) 'Missing `%{name}`: no attribute or element has the name.' else 'Missing `%{name}`: no element has the name.'
+    return error.MissingField
+
+-fn scalar(%T type, s str, diag &&Diag) -> ConvertError!T:
+    #if T == str:
+        return s
+    #else T == bool:
+        switch trim_space(s):
+            case 'true', '1': return true
+            case 'false', '0': return false
+            else: return mismatch(diag, s, 'a boolean')
+    #else T == float:
+        return parse_float(s, diag)
+    #else T == f32:
+        x := parse_float(s, diag)!
+        if math.is_finite(x) and !math.is_finite(float(f32(x))):
+            diag.msg = 'The number does not fit `f32`.'
+            return error.Overflow
+        return f32(x)
+    #else:
+        #switch type.info(T):
+            #case .int |info|:
+                x := int.parse(trim_space(s)) !else return bad_int(diag, s, T)
+                #if info.bits < 64:
+                    if x < -(1 << (info.bits - 1)) or x >= (1 << (info.bits - 1)):
+                        return overflow(diag, T)
+                return T(x)
+            #case .raw |info|:
+                t := trim_space(s)
+                if t.len() > 1 and t[0] == '-' and is_digits(t[1..]):
+                    return overflow(diag, T)
+                x := parse_unsigned(if (t.len() > 0 and t[0] == '+') t[1..] else t) ?else return bad_int(diag, s, T)
+                #if info.bits < 64:
+                    if x >= (r64(1) << r64(info.bits)):
+                        return overflow(diag, T)
+                    return @bitTrunc(T, x)
+                #else:
+                    return x
+            #case .enum:
+                name := trim_space(s)
+                #for 0..meta.enum_values(T).len() |i|:
+                    begin:
+                        #Case := meta.enum_values(T)[i]
+                        if name == #{meta.enum_case(Case).name}:
+                            return Case
+                return mismatch(diag, s, 'a case of `%{#{type.name(T)}}`')
+            #else:
+                meta.error('`xml.to` does not support `' + type.name(T) + '`.')
+
+-- Without the XML whitespace around it.
+-fn trim_space(s str) -> str:
+    return s.trim({' ', '\t', '\n', '\r'})
+
+-- A float, with `INF`, `-INF` and `NaN` as XML Schema writes them.
+-fn parse_float(s str, diag &&Diag) -> ConvertError!float:
+    t := trim_space(s)
+    switch t:
+        case 'INF', '+INF': return math.inf
+        case '-INF': return -math.inf
+        case 'NaN': return math.nan
+        else: pass
+    -- Only digits, a sign, a point and an exponent, as XML Schema writes a number.
+    for 0..t.len() |i|:
+        c := t[i]
+        if !((c >= '0' and c <= '9') or c == '+' or c == '-' or c == '.' or c == 'e' or c == 'E'):
+            return mismatch(diag, s, 'a number')
+    x := float.parse(t) !else return mismatch(diag, s, 'a number')
+    -- A finite number too large for a float is not read as infinity.
+    if !math.is_finite(x):
+        return mismatch(diag, s, 'a number')
+    return x
+
+-- Not an integer, or one with too many digits for any integer type.
+-fn bad_int(diag &&Diag, s str, %T type) -> ConvertError:
+    t := trim_space(s)
+    digits := if (t.len() > 0 and (t[0] == '-' or t[0] == '+')) t[1..] else t
+    if is_digits(digits):
+        return overflow(diag, T)
+    return mismatch(diag, s, 'an integer')
+
+-fn is_digits(s str) -> bool:
+    if s.len() == 0:
+        return false
+    for 0..s.len() |i|:
+        if s[i] < '0' or s[i] > '9':
+            return false
+    return true
+
+-- Decimal digits as an `r64`, up to 2^64 - 1.
+-fn parse_unsigned(s str) -> ?r64:
+    if !is_digits(s):
+        return none
+    v := r64(0)
+    for 0..s.len() |i|:
+        d := r64(s[i] - '0')
+        if v > (r64(0xffffffffffffffff) - d) / 10:
+            return none
+        v = v * 10 + d
+    return v
+
+-fn mismatch(diag &&Diag, s str, expected str) -> ConvertError:
+    diag.msg = if (shows(s)) 'Expected %{expected}, found `%{s}`.' else 'Expected %{expected}.'
+    return error.Type
+
+-fn overflow(diag &&Diag, %T type) -> ConvertError:
+    diag.msg = 'The number does not fit `%{#{type.name(T)}}`.'
+    return error.Overflow
+
+-- Whether text from the input can go in a message: at most 64 bytes with no control byte and no backtick.
+-fn shows(s str) -> bool:
+    if s.len() > 64:
+        return false
+    for 0..s.len() |i|:
+        c := s[i]
+        if c < 0x20 or c == 0x7f or c == '`':
+            return false
+        if c == 0xc2 and i + 1 < s.len() and s[i + 1] < 0xa0:
+            return false
+    return true
+
+-- A value of a type that `to` supports, to fill a struct that failed part way.
+-fn zero(%T type) -> T:
+    #if T == str:
+        return ''
+    #else T == bool:
+        return false
+    #else T == float:
+        return 0.0
+    #else T == f32:
+        return f32(0.0)
+    #else T == Element:
+        return Element{name: ''}
+    #else type.is_instance_of(T, Slice):
+        var res T = {}
+        return res
+    #else:
+        #switch type.info(T):
+            #case .int:
+                return T(0)
+            #case .raw:
+                return T(0)
+            #case .option:
+                return none
+            #case .enum:
+                return #{meta.enum_values(T)[0]}
+            #case .struct |info|:
+                var res T = undef
+                #for 0..info.fields.len() |i|:
+                    #field := info.fields[i]
+                    @ptr_init(*meta.access(res, field.name), zero(field.type))
+                return res
+            #else:
+                meta.error('`xml.to` does not support `' + type.name(T) + '`.')
 
 -- Characters.
 

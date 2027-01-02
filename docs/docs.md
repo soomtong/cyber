@@ -11122,6 +11122,23 @@ print(feed.find('entry[1]').?.attr('id').?)         --> 1
 
 A DTD with declarations (`<!DOCTYPE x [ ... ]>`) is `error.Dtd`, so no entity expands: the entity bombs and the external entities (XXE) of other parsers cannot happen. A DOCTYPE with only a public or system name, as in a property list or XHTML, is skipped, and nothing is fetched. Only the five entities `&lt;`, `&gt;`, `&amp;`, `&quot;` and `&apos;` and character references are read. A document that is not well-formed is `error.Syntax`, and `xml.parse(src, opts, &&diag)` says where. A declared encoding other than UTF-8 is `error.Encoding`, unless the document holds only ASCII and the encoding is one of the single-byte encodings such as `ISO-8859-1`, as in old feeds. Elements nest to 256 levels, or `max_depth`.
 
+`xml.decode(T, src)` fills a struct by the names of its fields, as Go's `encoding/xml` does without tags: a field takes the attribute or the child element of its name (the prefix left out, and `_` matching `-`), `_text` takes the text of the element itself, and a slice takes every child element of its name. What no field takes is left out:
+```cy
+use xml
+
+type Entry:
+    id    int
+    title str
+    tag   []str
+
+type Feed:
+    entry []Entry
+
+feed := xml.decode(Feed, '<feed><entry id="1"><title>Hi</title><tag>a</tag><tag>b</tag></entry></feed>')!
+print('%{feed.entry[0].id} %{feed.entry[0].title} %{feed.entry[0].tag.len()}')    --> 1 Hi 2
+```
+A struct field takes the first child element, and an `xml.Element` field keeps it as a tree. A missing field takes its default value, an optional is `none` and a slice is empty; without one it is `error.MissingField`. A text that is not of the type is `error.Type`, and a number that does not fit is `error.Overflow`. `xml.decode(T, src, &&diag)` puts the place in `diag.path`, as `/feed/entry[2]/@id`. `xml.to(T, &el)` converts an element that was parsed or built.
+
 `xml.reader(src)` gives the events of a document one at a time, for a large document or one where only a few elements matter. `xml.encode(el)` writes a tree, with `{indent: '  ', declaration: true}` for an indented document with the XML declaration:
 ```cy
 use xml

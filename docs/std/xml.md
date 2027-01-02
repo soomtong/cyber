@@ -22,6 +22,8 @@ test.eq('<feed><entry id="1"><title>Hello &amp; bye</title></entry></feed>', xml
 | `parse(src)`, `parse(src, opts)`, `parse(src, opts, &&diag)` | The root `Element` of a document. |
 | `reader(src)`, `reader(src, opts)` | A `Reader`: `next()` gives the `?Event` (`start`, `end`, `text`, `comment`). |
 | `encode(el)`, `encode(el, opts)` | The XML of an element and everything inside it. |
+| `decode(T, src)`, `decode(T, src, &&diag)` | Parses a document and converts its root element to `T`. |
+| `to(T, &el)`, `to(T, &el, &&diag)` | Converts an element to a struct or a value, by the names of the fields. |
 | `element(name)`, `element(name, text)` | A new element. |
 | `Element` | `name`, `attrs`, `children` (`[]Node`), `ns`. |
 | `e.find(path)`, `e.find_all(path)` | The first element, or all of them, that a path finds. |
@@ -55,6 +57,51 @@ test.eq('2', doc.find("g/a[@id='2']").?.attr('id').?)
 
 A path outside these rules panics: it is a mistake in the script, not in the document.
 
+## Structs
+
+`decode(T, src)` fills a struct from a document, as Go's `encoding/xml` does without tags. A field takes the attribute
+or the child element of its name, with the prefix left out, and `_` in a field name also matches `-`. `_text` takes
+the text of the element itself. A slice takes every child element of its name. What no field takes is left out.
+
+```cy
+use xml
+use test
+
+type Price:
+    currency str = 'USD'
+    _text    float
+
+type Book:
+    id     int
+    title  str
+    author []str
+    price  Price
+    year   ?int
+
+type Shelf:
+    book []Book
+
+src := '''<shelf>
+  <book id="1"><title>Go</title><author>A</author><author>B</author><price currency="EUR">3.5</price></book>
+  <book id="2"><title>Zig</title><price>4</price><year>2020</year></book>
+</shelf>'''
+shelf := xml.decode(Shelf, src)!
+test.eq(2, shelf.book[0].author.len())
+test.eq('EUR', shelf.book[0].price.currency)
+test.eq(4.0, shelf.book[1].price._text)
+test.eq(2020, shelf.book[1].year.?)
+
+var diag xml.Diag = {}
+test.eq(error.Type, xml.decode(Shelf, '<shelf><book id="x"/></shelf>', &&diag).unwrap_error())
+test.eq('/shelf/book[1]/@id', diag.path)
+```
+
+A field of `str`, `bool`, an integer, a float or an enum reads the attribute first and then the text of the first
+child element. A field of a struct reads the first child element, and a field of `xml.Element` keeps it as a tree.
+A missing field takes its default value; an optional is `none` and a slice is empty. Without one, it is
+`error.MissingField`. A number that does not fit is `error.Overflow`, and a text that is not of the type is
+`error.Type`. `diag.path` names the place, as `/shelf/book[2]/price/text()`.
+
 ## Gotchas
 
 `<!DOCTYPE x [ ... ]>` is `error.Dtd`: the declarations in it are not read, so entity bombs and external entities
@@ -76,6 +123,18 @@ not bound is `error.Syntax`. `encode` does not read `ns`: write the `xmlns` attr
 Only UTF-8 is read. A declared encoding other than UTF-8 or US-ASCII, or a UTF-16 byte order mark, is
 `error.Encoding`. A document that holds only ASCII may declare a single-byte encoding such as `ISO-8859-1` or
 `windows-1252`, as old feeds do. An XHTML entity such as `&nbsp;` is `error.Syntax`: write `&#160;`.
+
+`decode` does not check the name of the root element, and a field matches a child element in any namespace. Read
+`el.ns` from an `xml.Element` field to tell two namespaces apart. When two attributes or elements have the local name
+of a field, as `id` and `x:id`, the first in the document wins. The `xmlns` declarations are never fields.
+
+An empty element such as `<year/>` holds no number: an optional field is `none` and a field with a default takes it.
+A type with private fields, such as `time.DateTime`, is a compile error, since a document would set what its module
+keeps; read a date as `str`. `_text` is of a type that one text holds. `decode` parses with the default
+`ParseOptions`; call `parse` and then `to` for others. `to` on a tree that was built deeper than thousands of levels
+runs out of stack, and `decode` stops at `max_depth` first. Numbers and booleans may have spaces around them,
+and a `bool` reads `true`, `false`, `1` and `0`, as XML Schema writes them; a float also reads `INF`, `-INF` and
+`NaN`, and a `str` is kept as written.
 
 `encode` puts indentation only into elements without text, so a text keeps its exact content. A name that is not an
 XML name, a comment with `--` and a control character are `error.Invalid`.

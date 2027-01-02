@@ -1,3 +1,4 @@
+use math
 use t 'test'
 use xml
 
@@ -191,5 +192,124 @@ t.eq(error.Invalid, xml.encode(ns_empty).unwrap_error())
 var c xml.Element = xml.element('a')
 c.children += xml.Node.comment('x -- y')
 t.eq(error.Invalid, xml.encode(c).unwrap_error())
+
+-- Decoding into structs: attributes and child elements by name, `_text`, lists of repeated elements, defaults,
+-- optionals, enums, `-` for `_`, prefixes left out, and `Element` for a part kept as a tree.
+type Price:
+    currency str = 'USD'
+    _text    float
+
+type Kind enum:
+    case paper
+    case ebook
+
+type Book:
+    id        int
+    title     str
+    author    []str
+    price     Price
+    last_name ?str
+    year      ?i16
+    kind      Kind = .paper
+    in_stock  bool = true
+
+type Catalog:
+    name str
+    book []Book
+    note ?xml.Element
+
+catalog := xml.decode(Catalog, '''<catalog name="shop" xmlns:x="urn:x">
+  <book id="1"><title>Go</title><author>A</author><author> B </author><price currency="EUR"> 3.5 </price>
+    <last-name>X</last-name><in-stock>0</in-stock></book>
+  <x:book id=" 2 " kind="ebook"><x:title>Zig</x:title><price>4</price><year>2020</year><other>left out</other></x:book>
+  <note><b>kept</b></note>
+</catalog>''')!
+t.eq('shop', catalog.name)
+t.eq(2, catalog.book.len())
+bk1, bk2 := catalog.book[0], catalog.book[1]
+t.eq(1, bk1.id)
+t.eq('Go', bk1.title)
+t.eq(2, bk1.author.len())
+t.eq(' B ', bk1.author[1])
+t.eq('EUR', bk1.price.currency)
+t.eq(3.5, bk1.price._text)
+t.eq('X', bk1.last_name.?)
+t.assert(bk1.year == none)
+t.eq(false, bk1.in_stock)
+t.eq(2, bk2.id)
+t.eq('Zig', bk2.title)
+t.eq(0, bk2.author.len())
+t.eq('USD', bk2.price.currency)
+t.eq(2020, bk2.year.?)
+t.eq(Kind.ebook, bk2.kind)
+t.eq(true, bk2.in_stock)
+t.eq('kept', catalog.note.?.find('b').?.text())
+t.eq(42, xml.decode(int, '<n> 42 </n>')!)
+t.eq(' x ', xml.decode(str, '<n> x </n>')!)
+t.eq(-math.inf, xml.decode(float, '<n>-INF</n>')!)
+
+-- A recursive type, bounded by the depth of the document.
+type Tree:
+    name str
+    node []Tree
+
+tree := xml.decode(Tree, '<n name="a"><node name="b"><node name="c"/></node><node name="d"/></n>')!
+t.eq('c', tree.node[0].node[0].name)
+t.eq('d', tree.node[1].name)
+
+-- `to` converts a tree that was parsed or built.
+var built xml.Element = xml.element('book')
+built.set_attr('id', '7')
+built.add(xml.element('title', 'Nim'))
+built.add(xml.element('price', '1'))
+t.eq('Nim', xml.to(Book, &built)!.title)
+
+-- Errors name the place.
+var d xml.Diag = {}
+t.eq(error.Type, xml.decode(Catalog, '<c name="x"><book id="1"><title>t</title><price>1</price></book><book id="q"/></c>',
+    &&d).unwrap_error())
+t.eq('/c/book[2]/@id', d.path)
+t.eq('Expected an integer, found `q`.', d.msg)
+t.eq(error.MissingField, xml.decode(Catalog, '<c name="x"><book id="1"><price>1</price></book></c>', &&d).unwrap_error())
+t.eq('/c/book[1]', d.path)
+t.eq('Missing `title`: no attribute or element has the name.', d.msg)
+t.eq(error.Type, xml.decode(Catalog, '<c name="x"><book id="1"><title>t</title><price>zz</price></book></c>',
+    &&d).unwrap_error())
+t.eq('/c/book[1]/price/text()', d.path)
+t.eq(error.MissingField, xml.decode(Price, '<price currency="x"/>', &&d).unwrap_error())
+t.eq('Missing the text of the element.', d.msg)
+t.eq(error.Overflow, xml.decode(i8, '<n>300</n>', &&d).unwrap_error())
+t.eq('The number does not fit `i8`.', d.msg)
+t.eq(error.Overflow, xml.decode(r8, '<n>-1</n>').unwrap_error())
+t.eq(error.Type, xml.decode(bool, '<n>yes</n>', &&d).unwrap_error())
+t.eq('Expected a boolean, found `yes`.', d.msg)
+t.eq(error.Type, xml.decode(Kind, '<n>cd</n>', &&d).unwrap_error())
+t.eq('Expected a case of `Kind`, found `cd`.', d.msg)
+t.eq(error.Type, xml.decode(float, '<n>1e999</n>').unwrap_error())
+t.eq(error.Type, xml.decode(int, '<n>`bad\n</n>', &&d).unwrap_error())
+t.eq('Expected an integer.', d.msg)
+t.eq(error.MissingField, xml.decode(Catalog, '<c name="x"><book id="1"><title>t</title></book></c>', &&d).unwrap_error())
+t.eq('Missing `price`: no element has the name.', d.msg)
+t.eq(error.Overflow, xml.decode(int, '<n>9223372036854775808</n>').unwrap_error())
+t.eq(r64(0xffffffffffffffff), xml.decode(r64, '<n>18446744073709551615</n>')!)
+t.eq(error.Overflow, xml.decode(r64, '<n>18446744073709551616</n>').unwrap_error())
+t.eq(error.Type, xml.decode(float, '<n>inf</n>').unwrap_error())
+t.eq(1500.0, xml.decode(float, '<n>1.5e3</n>')!)
+
+-- Namespace declarations are not attributes of a field, and an empty element holds no number.
+type Named:
+    name str
+    id   ?int
+    year ?int
+    size int = 5
+
+named := xml.decode(Named, '<c xmlns:name="urn:n" xmlns:id="urn:i"><name:name>shop</name:name><id>3</id><year/><size/></c>')!
+t.eq('shop', named.name)
+t.eq(3, named.id.?)
+t.assert(named.year == none)
+t.eq(5, named.size)
+t.eq(error.Syntax, xml.decode(Tree, '<n', &&d).unwrap_error())
+t.eq(1, d.line)
+t.eq('', d.path)
 
 --cytest: pass

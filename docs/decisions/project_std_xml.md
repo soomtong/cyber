@@ -55,4 +55,18 @@
      있는 요소 아래 어디에도 넣지 않는다.
    - 남김: `encode` · 경로 찾기는 재귀라 손으로 만든 아주 깊은 트리(수만 단계)는 스택을 넘칠 수 있다(`parse`는
      `max_depth`로 막힌다).
-10. 뒤로 미룸: struct로 바로 풀기(`decode(T, src)`, Go 방식), 파일 흐름 읽기, XPath 함수, 스키마 검증.
+10. 뒤로 미룸: 파일 흐름 읽기, XPath 함수, 스키마 검증, struct에서 쓰기(`encode` of a struct).
+11. struct로 풀기(2027-01-02): `decode(T, src)`와 `to(T, &el)`. Cyber에는 필드 태그가 없어 이름 규칙으로 간다.
+    Go `encoding/xml`(태그 `,attr` · `,chardata` · `,innerxml` · `a>b`), Rust quick-xml serde(`@attr` · `$text` ·
+    `$value`), Python xmltodict · Node fast-xml-parser(`@_attr` · `#text`, 타입 없음), .NET `XmlSerializer`를 봤다. Nim ·
+    Zig std에는 없다. 규칙: 스칼라 필드(`str` · `bool` · 정수 · 실수 · enum)는 속성을 먼저, 없으면 첫 자식 요소의
+    text. struct · `Element` 필드는 첫 자식 요소, 슬라이스는 그 이름의 자식 요소 전부. `_text`는 요소 자신의 text
+    (`$text`처럼). 이름은 접두어를 뗀 local name으로, 필드의 `_`는 `-`와도 맞는다(XML 이름에 흔하다). 모르는
+    속성 · 요소는 버린다(Go · quick-xml 기본과 같다, XML 문서는 보통 필요한 것보다 크다). 없는 필드는 기본값,
+    optional은 `none`, 슬라이스는 빈 것, 그 밖은 `error.MissingField`. 숫자 · bool은 XML 공백을 떼고 읽고 bool은
+    XML Schema의 `true` · `false` · `1` · `0`, 실수는 `INF` · `-INF` · `NaN`도. 오류는 toml과 같은 `ConvertError`
+    (`Type` · `MissingField` · `Overflow`)이고 `Diag.path`가 `/shelf/book[2]/@id`처럼 XPath 꼴로 가리킨다. 경로는
+    오류가 날 때만 되감으며 만든다. 루트 이름은 보지 않는다. `Map`과 choice는 안 받는다(컴파일 오류).
+    리뷰: `xmlns` 선언은 필드가 아니다. private 필드가 있는 타입(`time.DateTime` 등)은 문서가 불변식을 깨므로
+    컴파일 오류다. 빈 요소(`<year/>`)는 숫자 · bool · enum에서 없는 것으로 본다. i64를 넘는 자리수는 `Overflow`,
+    `r64`는 부호 없이 읽는다. `_text`는 스칼라(의 optional)만.

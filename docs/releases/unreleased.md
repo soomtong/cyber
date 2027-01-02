@@ -121,6 +121,9 @@
 
 ## 표준 모듈
 
+- `xml.decode(T, src)` · `xml.to(T, &el)`: 요소를 struct로 푼다. 필드 이름이 속성이나 자식 요소에 맞고, `_text`는 요소의
+  text, 슬라이스는 반복 요소. 오류는 `Type` · `MissingField` · `Overflow`, `Diag.path`가 자리를 가리킨다.
+
 - `crypto.password_key(pw, salt[, opts])`: 비밀번호로 `seal` 키(32바이트, argon2id)를 만든다. `crypto.needs_rehash(stored,
   opts)!`: 저장된 해시의 알고리즘 · 비용이 `opts`와 다르면 true.
 

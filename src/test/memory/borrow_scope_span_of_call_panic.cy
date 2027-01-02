@@ -21,7 +21,7 @@ fn main():
     print(v.*)
 
 --cytest: panic
---panic: Cannot change `t[0]` while a local borrows `s[0].ns[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `t[0]` while a local borrows `spanmid(&a)`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --@MainPath():20:5 main:

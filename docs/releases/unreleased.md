@@ -458,7 +458,11 @@
   다시 읽을 수 없으면(`hh.elems()[0].tags.span()`) span이 원소를 표시한다.
 - N-239의 남은 꼴도 표시한다: 안쪽 리스트를 빌린 지역을 거친 span · 필드(`q.*.span()`, `&q.xs[0]`), 프로그램 `scope`
   함수나 가지 식이 주는 것의 루프(`for first(&o.*[1]) |x|`, `for (if (k == 0) a else b) |x|`), 바깥 리스트를 빌려
-  받아 안쪽을 돌려주는 `scope` 함수의 결과를 담은 지역(`r := first(o)`).
+  받아 안쪽을 돌려주는 `scope` 함수의 결과를 담은 지역(`r := first(o)`). 리뷰 후속으로 결과의 view · 중첩 호출 · 가지
+  (`&pick(o, 1)[0]`, `id(first(o))`, `if (k == 0) first(o) else ...`), 관리 원소 span 결과(`s := pick(o, 1)`, `[&]str`),
+  지역의 필드 · 옵션 · 벡터를 거친 빌림(`b.q.span()`, `q.?.span()`, `q.v[0].span()`), trait 메서드와 `.span()`을 건
+  결과의 루프도 표시한다. 그런 결과를 struct · 옵션에 담으면 '`w` keeps what `first` returns, which can point into a list
+  inside an element of a list that it is lent, in a value whose borrows cannot be marked. ...' 오류다(깨지는 변경).
 - 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담을 때, 함수가 리스트 원소 안을 돌려주지 않아도
   (`c := cnt(gp)`, `cnt`는 `&t.n`을 돌려줌) `P`에 리스트의 리스트가 있으면 '... cannot be found again ...'로
   거부했다(N-352). 이제 본문 검사 뒤 함수 요약(`Func.scope`)을 보고, 원소 안을 돌려줄 수 있을 때만(다른 함수를 거쳐도)

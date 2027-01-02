@@ -8555,18 +8555,60 @@ fn behindBorrowLocal(c: *cy.Chunk, slice: *ir.Expr) !bool {
             },
             .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
             .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
-            .deref => break cur.cast(.deref).expr,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                // An element of a vector on the way (`q.v[0]` of `v [2][]int`) is in the same memory as the vector.
+                if (vectorIndexRec(inner)) |vec| {
+                    cur = vec;
+                    continue;
+                }
+                break inner;
+            },
             else => return false,
         }
     };
-    if (inner.code != .local or !isBorrowType(inner.type)) return false;
-    // A pointer that a statement held in a hidden local points where its initializer does.
-    if (hiddenInit(c, inner)) |init| {
-        if (init.code == .address_of) return (try sliceOfPlace(c, init.cast(.address_of).expr)) != null;
-        return false;
+    return borrowFromLocal(c, inner);
+}
+
+/// The vector whose element the `@index_addr` call `expr` reads (`q.v` of `q.v[0]`), or null.
+fn vectorIndexRec(expr: *ir.Expr) ?*ir.Expr {
+    if (expr.code != .call) return null;
+    const call = expr.cast(.call);
+    if (call.numArgs != 2 or !std.mem.eql(u8, call.func.name(), "@index_addr")) return null;
+    const rec = call.args[0];
+    const vec = if (rec.code == .address_of) rec.cast(.address_of).expr else return null;
+    if (vec.type.kind() != .vector and vec.type.kind() != .partial_vector) return null;
+    return vec;
+}
+
+/// Whether the borrow `b` is held by a local of the function that is not a parameter, directly (`q`), in a field of it
+/// (`b.q`), in an option of it (`q.?`) or behind another such borrow. A parameter is left out: the caller that lends it
+/// and a borrow of the same slice in one call is checked (N-218).
+fn borrowFromLocal(c: *cy.Chunk, b: *ir.Expr) !bool {
+    var cur = b;
+    var n: usize = 0;
+    while (n < 16) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .local => {
+                // A pointer that a statement held in a hidden local points where its initializer does, and a copy that
+                // it holds (`q.?` of an option local) is what the initializer reads.
+                if (hiddenInit(c, cur)) |init| {
+                    if (init.code == .address_of) return (try sliceOfPlace(c, init.cast(.address_of).expr)) != null;
+                    cur = init;
+                    continue;
+                }
+                const id = liveLocalOfIr(c, cur.cast(.local).id) orelse return false;
+                return !c.varStack.items[id].inner.local.isParam;
+            },
+            else => return false,
+        }
     }
-    const id = liveLocalOfIr(c, inner.cast(.local).id) orelse return false;
-    return !c.varStack.items[id].inner.local.isParam;
+    return false;
 }
 
 /// Adds to `out` the slice behind the borrow `arg_` that a `scope` call is lent when the borrow is a local of the function
@@ -8575,7 +8617,7 @@ fn behindBorrowLocal(c: *cy.Chunk, slice: *ir.Expr) !bool {
 fn collectBorrowLocalSlice(c: *cy.Chunk, arg_: *ir.Expr, call: *ir.Expr, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     const arg = copiedFrom(c, arg_);
     const target = if (arg.code == .address_of) arg.cast(.address_of).expr else blk: {
-        if (!isBorrowType(arg.type) or (arg.code != .local and arg.code != .field)) return;
+        if (!isBorrowType(arg.type) or (arg.code != .local and arg.code != .field and arg.code != .unwrap_nz and arg.code != .deref)) return;
         const child = arg.type.getRefLikeChild() orelse return;
         break :blk try c.ir.newExpr(.deref, child, arg.node, .{ .expr = arg });
     };
@@ -8625,7 +8667,12 @@ fn plainSliceUnder(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
         if (cur.type.isInstanceOf(c.sema.slice_tmpl)) return if (try plainListSlice(c, cur)) cur else null;
         // What a `scope` function of the program returns can be in an inner list of what it is lent (`first(&o.*[1])`,
         // `pick(o, 1)`), which the loop marks through its hidden local.
-        if (programScopeCall(c, cur)) return if (plainSpanLike(c, cur)) cur else null;
+        if (programScopeCall(c, cur)) {
+            // A borrow of such a slice (`row(o, 1)` of `for row(o, 1).span() |x|`) is read again through the loop.
+            const slice_ok = isBorrowType(cur.type) and (cur.type.getRefLikeChild() orelse cur.type).isInstanceOf(c.sema.slice_tmpl) and
+                !elemType(try c.ir.newExpr(.deref, cur.type.getRefLikeChild().?, cur.node, .{ .expr = cur })).isManaged();
+            return if (plainSpanLike(c, cur) or slice_ok) cur else null;
+        }
         if (cur.code != .call) return null;
         const call = cur.cast(.call);
         if (call.func.sig.scope_param_idx != 0 or call.numArgs == 0) return null;
@@ -8639,66 +8686,175 @@ fn plainSliceUnder(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
 }
 
 /// `holdSliceBuffers` for a local that keeps what a `scope` function of the program returns when what it is lent holds
-/// lists of plain data inside the elements of a list (`r := first(o)` of `fn first(scope o &[][]int) -> scope &int`,
-/// `s := pick(o, 1)` of a `scope [&]int`). The result can point into such an inner list, whose buffer a borrow of it
-/// elsewhere can release, and no path to it is known: the value that the local holds is marked (N-239).
+/// lists inside the elements of a list (`r := first(o)` of `fn first(scope o &[][]int) -> scope &int`,
+/// `s := pick(o, 1)` of a `scope [&]int`), also through literals, branches, builtin views and other such calls
+/// (`&pick(o, 1)[0]`, `id(first(o))`). The result can point into such an inner list, whose buffer a borrow of it
+/// elsewhere can release, and no path to it is known: the value that the local holds is marked (N-239, N-369). A value
+/// whose borrows the mark cannot read (a struct, an option) is an error.
 fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unslotted: bool,
     group: *std.ArrayListUnmanaged(SlotRange), would_mark: *bool) !void {
     if (p.target == cy.NullId or c.alias_mark_sink != null) return;
-    const init = copiedFrom(c, p.init);
-    const lent = switch (init.code) {
-        .call => if (programScopeCall(c, init)) init.cast(.call).args[init.cast(.call).func.sig.scope_param_idx] else return,
-        .call_trait => blk: {
-            const call = init.cast(.call_trait);
-            if (call.scope_idx == cy.NullU8 or call.scope_idx >= call.nargs) return;
-            break :blk call.args[call.scope_idx];
-        },
-        else => return,
-    };
-    const arg = copiedFrom(c, lent);
-    const arg_t = if (arg.code == .address_of) arg.cast(.address_of).expr.type else if (isBorrowType(arg.type)) (arg.type.getRefLikeChild() orelse return) else arg.type;
-    if (!holdsInnerPlainList(c, arg_t, 0, false)) return;
+    const found = scopeResultCall(c, p.init, 0) orelse return;
+    const call = found.call;
     const t = c.varStack.items[p.target].decl_t;
-    const local = try c.ir.newExpr(.local, t, init.node, .{ .id = p.target_ir });
+    // Only a borrow of what such an inner list holds can point into its buffer (`&int` for `[][]int`, not `&[]It` for
+    // `[]It` of `It{ns []int}`).
+    if (!pointsIntoInner(c, t, found.lent_t, 0)) return;
+    const node = p.init.node;
+    const local = try c.ir.newExpr(.local, t, node, .{ .id = p.target_ir });
     const range = if (t.kind() == .borrow or t.kind() == .ex_borrow) blk: {
         const child = t.getRefLikeChild() orelse return;
         if (child.size() == 0) return;
-        break :blk try rangeArgs(c, try c.ir.newExpr(.deref, child, init.node, .{ .expr = local }), init.node);
-    } else if (plainSpanLike(c, local)) try sliceBufferArgs(c, local, false, init.node) else return;
+        break :blk try rangeArgs(c, try c.ir.newExpr(.deref, child, node, .{ .expr = local }), node);
+    } else if (t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl))
+        try sliceBufferArgs(c, local, false, node)
+    else {
+        const name = if (call.code == .call) call.cast(.call).func.name() else "the method";
+        return c.reportErrorFmt("`{}` keeps what `{}` returns, which can point into a list inside an element of a list that it is lent, in a value whose borrows cannot be marked. Keep the result in a local of its own first.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
+    };
     if (unslotted) {
         would_mark.* = true;
         return;
     }
     if (hold_slot != null) {
-        try group.append(c.alloc, .{ .range = range, .ex = false, .node = init.node });
+        try group.append(c.alloc, .{ .range = range, .ex = false, .node = node });
         return;
     }
     const first: sema.LocalId = @intCast(c.varStack.items.len);
-    _ = try markRange(c, range, false, true, init.node, null);
+    _ = try markRange(c, range, false, true, node, null);
     try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
     try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
 }
 
-/// Whether the type `t` holds in place a list of plain data inside the elements of a list (`[][]int`, `[]R` of
-/// `R{xs []int}`), when `in_elems` tells that `t` is in the elements of one.
-fn holdsInnerPlainList(c: *cy.Chunk, t: *cy.Type, depth: usize, in_elems: bool) bool {
+/// A call of `scopeResultCall` and the type of what it is lent.
+const ScopeResultCall = struct { call: *ir.Expr, lent_t: *cy.Type };
+
+/// The call of a `scope` function of the program in the value `expr` whose result can point into a list inside an
+/// element of a list that it is lent (`holdScopeResult`), or null.
+fn scopeResultCall(c: *cy.Chunk, expr: *ir.Expr, depth: usize) ?ScopeResultCall {
+    if (depth > 12) return null;
+    const e = copiedFrom(c, expr);
+    switch (e.code) {
+        .call => {
+            const call = e.cast(.call);
+            const idx = call.func.sig.scope_param_idx;
+            if (programScopeCall(c, e)) {
+                if (idx >= call.numArgs) return null;
+                if (lentType(c, call.args[idx])) |lent_t| {
+                    if (holdsInnerList(c, lent_t, 0, false)) return .{ .call = e, .lent_t = lent_t };
+                }
+                return scopeResultCall(c, call.args[idx], depth + 1);
+            }
+            // A builtin view of the result (`pick(o, 1)[1..]`, `row(o).span()`, `&pick(o, 1)[0]`).
+            if (idx != cy.NullU8 and idx < call.numArgs) return scopeResultCall(c, call.args[idx], depth + 1);
+            // An element of a span (`@index_addr` of `Span` gives a pointer).
+            if (call.numArgs == 2 and std.mem.eql(u8, call.func.name(), "@index_addr")) return scopeResultCall(c, call.args[0], depth + 1);
+            return null;
+        },
+        .init => {
+            const init = e.cast(.init);
+            for (init.args[0..init.nargs]) |arg| {
+                if (scopeResultCall(c, arg, depth + 1)) |found| return found;
+            }
+            return null;
+        },
+        .lift => return scopeResultCall(c, e.cast(.lift).child, depth + 1),
+        .address_of => return scopeResultCall(c, e.cast(.address_of).expr, depth + 1),
+        .deref => return scopeResultCall(c, e.cast(.deref).expr, depth + 1),
+        .field => return scopeResultCall(c, e.cast(.field).rec, depth + 1),
+        .unwrap_nz => return scopeResultCall(c, e.cast(.unwrap_nz).option, depth + 1),
+        .unwrap_addr => return scopeResultCall(c, e.cast(.unwrap_addr).choice, depth + 1),
+        .local => {
+            if (tempSrc(c, e)) |src| return scopeResultCall(c, src, depth + 1);
+            // The `scope` calls that the branches of a branch expression give (`if (k == 0) first(o) else ...`).
+            if (branchLocal(c, e)) |bl| {
+                const calls = c.alias_branch_calls.items;
+                for (calls[@min(bl.calls[0], calls.len)..@min(bl.calls[1], calls.len)]) |bc| {
+                    if (scopeResultCall(c, bc, depth + 1)) |found| return found;
+                }
+            }
+            return null;
+        },
+        else => return null,
+    }
+}
+
+/// The type of what the value `lent` that a `scope` call is lent reaches: the place of a borrow, the target of a borrow
+/// value, or the value itself.
+fn lentType(c: *cy.Chunk, lent: *ir.Expr) ?*cy.Type {
+    const arg = copiedFrom(c, lent);
+    if (arg.code == .address_of) return arg.cast(.address_of).expr.type;
+    if (isBorrowType(arg.type)) return arg.type.getRefLikeChild();
+    return arg.type;
+}
+
+/// Whether a borrow or a span in the type `t` of a local can point into the buffer of a list inside an element of a
+/// list in `lent_t`: what it points to is an element of such an inner list or in one (`pointeeInInner`). A borrow of a
+/// trait object is left out, since what it points to is not known.
+fn pointsIntoInner(c: *cy.Chunk, t: *cy.Type, lent_t: *cy.Type, depth: usize) bool {
+    if (depth > 8) return false;
+    if (t.kind() == .borrow or t.kind() == .ex_borrow) {
+        const child = t.getRefLikeChild() orelse return false;
+        return pointeeInInner(c, lent_t, child, 0, false);
+    }
+    if (t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl)) {
+        return pointeeInInner(c, lent_t, t.sym().instance.?.params[0].asPtr(*cy.Type), 0, false);
+    }
+    switch (t.kind()) {
+        .struct_t, .option, .result, .choice => {
+            if (builtinStruct(c, t)) return false;
+            for (t.fields() orelse return false) |f| {
+                if (pointsIntoInner(c, f.type, lent_t, depth + 1)) return true;
+            }
+            return false;
+        },
+        .vector => return pointsIntoInner(c, t.cast(.vector).elem_t, lent_t, depth + 1),
+        else => return false,
+    }
+}
+
+/// Whether a value of the type `p` can be an element of a list inside an element of a list in `t`, or in one.
+fn pointeeInInner(c: *cy.Chunk, t: *cy.Type, p: *cy.Type, depth: usize, in_elems: bool) bool {
     if (depth > 8) return false;
     if (t.isInstanceOf(c.sema.slice_tmpl)) {
         const elem = t.sym().instance.?.params[0].asPtr(*cy.Type);
-        if (in_elems and !elem.isManaged()) return true;
-        return holdsInnerPlainList(c, elem, depth + 1, true);
+        if (in_elems and (elem.id() == p.id() or mayHold(c, elem, p, 0))) return true;
+        return pointeeInInner(c, elem, p, depth + 1, true);
     }
     switch (t.kind()) {
         .struct_t => {
             if (builtinStruct(c, t)) return false;
             for (t.fields() orelse return false) |f| {
-                if (holdsInnerPlainList(c, f.type, depth + 1, in_elems)) return true;
+                if (pointeeInInner(c, f.type, p, depth + 1, in_elems)) return true;
             }
             return false;
         },
-        .vector => return holdsInnerPlainList(c, t.cast(.vector).elem_t, depth + 1, in_elems),
-        .partial_vector => return holdsInnerPlainList(c, t.cast(.partial_vector).elem_t, depth + 1, in_elems),
-        .option => return holdsInnerPlainList(c, t.cast(.option).child_t, depth + 1, in_elems),
+        .vector => return pointeeInInner(c, t.cast(.vector).elem_t, p, depth + 1, in_elems),
+        .partial_vector => return pointeeInInner(c, t.cast(.partial_vector).elem_t, p, depth + 1, in_elems),
+        .option => return pointeeInInner(c, t.cast(.option).child_t, p, depth + 1, in_elems),
+        else => return false,
+    }
+}
+
+/// Whether the type `t` holds in place a list inside the elements of a list (`[][]int`, `[][]str`, `[]R` of
+/// `R{xs []int}`), when `in_elems` tells that `t` is in the elements of one.
+fn holdsInnerList(c: *cy.Chunk, t: *cy.Type, depth: usize, in_elems: bool) bool {
+    if (depth > 8) return false;
+    if (t.isInstanceOf(c.sema.slice_tmpl)) {
+        if (in_elems) return true;
+        return holdsInnerList(c, t.sym().instance.?.params[0].asPtr(*cy.Type), depth + 1, true);
+    }
+    switch (t.kind()) {
+        .struct_t => {
+            if (builtinStruct(c, t)) return false;
+            for (t.fields() orelse return false) |f| {
+                if (holdsInnerList(c, f.type, depth + 1, in_elems)) return true;
+            }
+            return false;
+        },
+        .vector => return holdsInnerList(c, t.cast(.vector).elem_t, depth + 1, in_elems),
+        .partial_vector => return holdsInnerList(c, t.cast(.partial_vector).elem_t, depth + 1, in_elems),
+        .option => return holdsInnerList(c, t.cast(.option).child_t, depth + 1, in_elems),
         else => return false,
     }
 }
@@ -8710,8 +8866,10 @@ fn plainSpanLike(c: *cy.Chunk, expr: *ir.Expr) bool {
     return !elemType(expr).isManaged();
 }
 
-/// Whether `expr` is a call of a `scope` function of the program.
+/// Whether `expr` is a call of a `scope` function of the program, or of a method of a trait that returns a borrow.
 fn programScopeCall(c: *cy.Chunk, expr: *ir.Expr) bool {
+    // A method of a trait that returns a borrow returns into its receiver or its `scope` parameter.
+    if (expr.code == .call_trait) return expr.type.info.borrow_only;
     if (expr.code != .call) return false;
     const call = expr.cast(.call);
     return definedByProgram(c, call.func) and call.func.sig.scope_param_idx != cy.NullU8;

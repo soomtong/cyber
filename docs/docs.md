@@ -2210,7 +2210,12 @@ borrow that the local holds. Writes of its plain elements are not checked, and t
 borrow is marked. The same holds through a local borrow of the inner list (`s := q.*.span()`, `&q.xs[0]` of
 `q := &o.*[1]`), for a loop over what a `scope` function of the program or a branch expression gives
 (`for first(&o.*[1]) |x|`), and for a local that keeps what a `scope` function returns from the outer list it is lent
-(`r := first(o)`): the mark then reads the value that the loop or the local holds.
+(`r := first(o)`, also `&pick(o, 1)[0]`, `id(first(o))` or a branch of such calls): the mark then reads the value
+that the loop or the local holds. A borrow in a field of a local, in an option local or behind a vector on the way is
+followed too (`b.q.span()`, `q.?.span()`, `q.v[0].span()`), and so is a method of a trait object in a loop. Keeping
+such a result in a value whose borrows the mark cannot read is an error
+('`w` keeps what `first` returns, which can point into a list inside an element of a list that it is lent, in a value
+whose borrows cannot be marked. ...'): keep it in a local of its own first.
 A local span of a list of managed elements inside an element of another list
 (`s := o.*[1].span()` of `o &[][]str`) marks the header of its buffer, so releasing, moving or shrinking the buffer
 through a borrow (`p.* = {}`, `p.append(v)`, `p.pop()`, `p.remove(i)`) panics while writes through the span pass. When

@@ -2345,9 +2345,45 @@ fn markArg(c: *cy.Chunk, p: BorrowedPlace, node: *ast.Node, key: usize, scope_ar
             }
         }
     }
-    const anchor = (try anchorOf2(c, p.place, p.declared, .initTemp(), node)) orelse return;
+    const anchor = (try anchorOf2(c, p.place, p.declared, .initTemp(), node)) orelse
+        // A payload in an element of a vector of a local has no marks of its own. The callee can reorder the vector
+        // through another argument (`g(&arr[0].!s, &arr)`, N-366).
+        vectorElemAnchor(c, p.place) orelse return;
     const id = try mark(c, anchor, p.ex, p.node, .initTemp());
     try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+}
+
+/// The element of a vector of a local that `place` is in, through fields and payloads (`arr[0]` of `&arr[0].!s`), when
+/// the element holds a case and the path can be read again: a span of the vector could reorder the element under a
+/// borrow of the payload (N-366).
+fn vectorElemAnchor(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
+    var cur = place;
+    var n: usize = 0;
+    while (n < 64) : (n += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .case => cur = cur.cast(.case).child,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) {
+                    cur = inner;
+                    continue;
+                }
+                const call = inner.cast(.call);
+                if (call.numArgs != 2 or !builtinIndex(c, call.func) or call.args[0].code != .address_of) return null;
+                const vec = call.args[0].cast(.address_of).expr;
+                if (vec.type.kind() != .vector and vec.type.kind() != .partial_vector) return null;
+                if (!cur.type.holdsUnsafeCase(0)) return null;
+                if (keptAnchor(cur) == null or placeLocalRoot(cur) == null) return null;
+                return cur;
+            },
+            else => return null,
+        }
+    }
+    return null;
 }
 
 /// Marks the elements of the managed slices that the shared borrow argument `place` points into, while the call runs
@@ -5730,8 +5766,17 @@ pub fn noteBorrowExpr(c: *cy.Chunk, res: sema.ExprResult) !void {
     if ((try sliceOfPlace(c, place)) != null) {
         try c.alias_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len, .slice = true });
     }
-    if (findAnchor(place) == null and !try callBehindRef(c, place, 0)) return;
+    // A place in a vector of a local that holds a case (`&arr[0]` for the value of `switch arr[0]: case .s |&x| => x`)
+    // is marked through the vector (`keptAnchor`, N-366).
+    if (findAnchor(place) == null and !localVectorPlace(place) and !try callBehindRef(c, place, 0)) return;
     try c.alias_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
+}
+
+/// Whether `place` is in a vector of a local, reached by fields and elements (`arr[0]`, `w.arr[0].o`), and holds a case
+/// (`keptAnchor`).
+fn localVectorPlace(place: *ir.Expr) bool {
+    const anchor = keptAnchor(place) orelse return false;
+    return anchor != place and placeLocalRoot(anchor) != null and globalOfPlace(anchor) == null;
 }
 
 /// Whether the place is read through a `scope` call that borrows a place behind a reference (`&hh.items()[0]` and
@@ -6027,6 +6072,9 @@ fn keptAnchor(place: *ir.Expr) ?*ir.Expr {
     while (true) {
         switch (cur.code) {
             .global => return anchor,
+            // A vector in a local has no marks of its own, and a span of it can reorder the element that holds the
+            // payload (`p := switch arr[0]: case .s |&x| => x`, then `arr.reverse()`, N-366).
+            .local => return if (anchor != place) anchor else null,
             .field => {
                 const rec = cur.cast(.field).rec;
                 switch (rec.type.kind()) {
@@ -6070,7 +6118,8 @@ fn holdPlace(c: *cy.Chunk, owner: sema.LocalId, p: BorrowedPlace) !?sema.LocalId
     };
     if (!livePlace(c, copy)) return reportUnheldPlace(c, p.node);
     const first: sema.LocalId = @intCast(c.varStack.items.len);
-    const held = (try anchorOf(c, copy, null, p.node)) orelse return null;
+    // A vector of a local (`localVectorPlace`) is read again by its path.
+    const held = (try anchorOf(c, copy, null, p.node)) orelse (if (localVectorPlace(p.place)) copy else return null);
     _ = try mark2(c, held, p.ex, true, p.node, null);
     try c.alias_holds.append(c.alloc, .{ .owner = owner, .first = first, .end = @intCast(c.varStack.items.len) });
     return first;

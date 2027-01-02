@@ -1,5 +1,5 @@
--- A capture by borrow of a control read through a borrow local (`switch e.*` of `e := &arr[0]`) marks the control
--- too, so a span that reorders the vector panics (N-233 review).
+-- A capture by borrow of a control read through a borrow local (`switch e.*` of `e := &arr[0]`) panics when a span
+-- reorders the vector: the local `e` marks the element, and so does the capture (N-233 review, N-366).
 type C2 enum:
     case s str
     case n int
@@ -14,7 +14,7 @@ fn main():
         else: pass
 
 --cytest: panic
---panic: Cannot change `the order of the elements` while a local borrows `e.*`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
+--panic: Cannot change `the order of the elements` while a local borrows `arr[0]`, which shares its memory, because the borrow would point to freed memory. Change it after the last use of that local.
 --
 --[trace]
 --core:8964:13 Span.reorder_buf:

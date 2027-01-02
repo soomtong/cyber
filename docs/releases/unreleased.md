@@ -431,6 +431,10 @@
   프로그램 코드를 돌리지 않고 리스트를 바꾸지 않는 builtin 함수(`str` 복사, 리스트 리터럴, `ys.len()`,
   `name + 'x'`, plain 값의 문자열 템플릿)는 세지 않는다. 리스트를 바꿀 수 있는 builtin(`o: xs.pop()`)은 센다.
   리터럴 필드는 적은 순서가 아니라 타입이 선언한 순서로 돌므로, 타입이 가지 필드보다 먼저 선언한 필드는 괜찮다.
+- capture 밖에서 벡터 원소의 case payload를 빌린 것(switch 값 `p := switch arr[0]: case .s |&x| => x`, `scope` 호출
+  결과 `p := pay(&arr[0])`, 같은 호출의 인자 `g(&arr[0].!s, &arr)`)은 표시가 없어 재배열 뒤 다른 case를 읽던 구멍을
+  막았다(N-366). 지역은 원소를 마지막 사용까지, 호출은 도는 동안 표시해 재배열이 panic한다. 리스트처럼 원소 전체를
+  빌린 지역(`e := &arr[0]`)이 살아 있는 동안의 `arr.reverse()`도 panic한다.
 - `scope` 호출이 인자의 맵 값 안 리스트 원소를 빌려 주면(`fn (scope &T) fst() -> scope &int: return
   &self.m['a'][0][1]`) 그 원소를 표시하지 않아 사본의 쓰기 뒤 해제된 메모리를 읽던 구멍을 막았다(N-240). 벡터 꼴처럼
   '... can borrow into a list inside an element of a list or a vector that `fst` is lent, ...' 오류다.

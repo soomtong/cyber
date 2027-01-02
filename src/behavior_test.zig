@@ -728,6 +728,11 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_switch_capture.cy");
     run.case("memory/borrow_scope_map_value_list_error.cy");
     run.case("memory/borrow_vector_case_span.cy");
+    run.case("memory/borrow_vector_case_arg.cy");
+    run.case("memory/borrow_vector_case_scope_arg_panic.cy");
+    run.case("memory/borrow_vector_case_arg_panic.cy");
+    run.case("memory/borrow_vector_case_scope_result_panic.cy");
+    run.case("memory/borrow_vector_case_switch_value_panic.cy");
     run.case("memory/borrow_vector_case_option_payload_panic.cy");
     run.case("memory/borrow_vector_case_nested_payload_panic.cy");
     run.case("memory/borrow_vector_case_via_local_panic.cy");

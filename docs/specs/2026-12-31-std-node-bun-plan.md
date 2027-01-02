@@ -264,7 +264,8 @@
    `archive` · `xml`은 std에 내장, `markdown` · S3는 나중에 공식 패키지로. 그 전에 패키지 시스템을 논의한다(2027-01-02
    사용자).
 6. 3단계 항목: `Bun.$`, 단일 실행 파일, `sqlite` + DB 트레이트, 권한 플래그, `secrets`.
-7. 12월에 뺀 raw 키 입력(`project_std_stdin.md` 11)을 3.5와 함께 다시 넣을지.
+7. 12월에 뺀 raw 키 입력(`project_std_stdin.md` 11)을 3.5와 함께 다시 넣을지. 답: 넣는다(2027-01-02 사용자),
+   `project_term_keys.md`.
 
 ## 8. 진행 기록
 

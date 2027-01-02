@@ -181,6 +181,7 @@
 - [mime_escape_html](project_mime_escape_html.md) — 새 모듈 `mime`(확장자 → 타입), `encoding.escape_html`
 - [time_every](project_time_every.md) — `time.every` 틱 생성기, 놓친 틱 버리기
 - [term_layout](project_term_layout.md) — `term`의 줄바꿈 · 자르기 · 표 · 커서 · 진행 표시줄
+- [term_keys](project_term_keys.md) — `term.raw` 키 입력 · `select` · `confirm`, 터미널 되돌리기, `os` stdin 버퍼 공유
 - [std_regex](project_std_regex.md) — 표준 모듈 `regex`
 - [std_stdin](project_std_stdin.md) — 표준 입력: 줄 입력 · 파이프 · 숨김 입력
 - [std_time](project_std_time.md) — 표준 모듈 `time`

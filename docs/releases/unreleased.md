@@ -121,6 +121,10 @@
 
 ## 표준 모듈
 
+- `term.raw()` · `Raw.read()` · `term.read_key()`: 키를 하나씩 읽는다(`Key`, `key.name()`이 `'ctrl+c'` · `'up'` 꼴).
+  끝 · `os.exit` · panic · Ctrl-C 뒤 터미널을 되돌리고, Ctrl-Z는 되돌린 채 멈췄다가 다시 raw로. 그 위에
+  `term.select(prompt, items)` 화살표 메뉴와 `term.confirm(prompt)`, 바이트를 읽는 `term.parse_keys`.
+
 - `xml.decode(T, src)` · `xml.to(T, &el)`: 요소를 struct로 푼다. 필드 이름이 속성이나 자식 요소에 맞고, `_text`는 요소의
   text, 슬라이스는 반복 요소. 오류는 `Type` · `MissingField` · `Overflow`, `Diag.path`가 자리를 가리킨다.
 

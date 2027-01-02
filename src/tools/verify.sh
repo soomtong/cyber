@@ -61,10 +61,14 @@ repl_stdin() {
   [ "$n" = "2" ] || { echo "unexpected repl_doc output:"; printf '%s\n' "$out"; return 1; }
 }
 run 15-repl-stdin        repl_stdin
-# A script reads a pipe through `os.input`, `os.read_line`, `os.stdin_lines` and `os.stdin()` (src/test/stdin/stdin.cy).
+# A script reads a pipe through `os.input`, `os.read_line`, `os.stdin_lines` and `os.stdin()` (src/test/stdin/stdin.cy),
+# and keys in a pty.
 script_stdin() {
   out=$({ printf 'Ann\nx\r\nabcdef\nl1\nl2\nlast'; head -c 9000 /dev/zero | tr '\0' 'y'; } | zig-out/bin/cyber src/test/stdin/stdin.cy 2>&1) || { printf '%s\n' "$out"; return 1; }
   [ "$out" = "done" ] || { echo "unexpected output:"; printf '%s\n' "$out"; return 1; }
+  # Keys in a terminal of their own (`term.raw`, src/test/stdin/keys.cy).
+  out=$(zig-out/bin/cyber src/test/stdin/keys.cy zig-out/bin/cyber 2>&1 < /dev/null) || { printf '%s\n' "$out"; return 1; }
+  [ "$out" = "done" ] || { echo "unexpected keys output:"; printf '%s\n' "$out"; return 1; }
 }
 run 16-script-stdin      script_stdin
 # Two compiles of one source give the same bytecode, except for addresses.

@@ -9144,6 +9144,7 @@ fn (&Box[]) dup() -> T:
   * [Reading input.](#reading-input)
   * [Running programs.](#running-programs)
   * [Terminal colors.](#terminal-colors)
+  * [Keys and menus.](#keys-and-menus)
   * [Signals.](#signals)
   * [Files and directories.](#files-and-directories)
   * [TCP connections.](#tcp-connections)
@@ -9609,6 +9610,30 @@ for files |f|:
 bar.finish()
 ```
 `term.clear_line()`, `term.cursor_up(n)`, `term.hide_cursor()` and the like return escape codes to print, for a display of your own. Print them only when `term.interactive(stream)` is true. Unlike `color_enabled`, it ignores `NO_COLOR`, which is about colors.
+
+### Keys and menus.
+`term.select(prompt, items)` lets the user pick an item with the arrow keys and Enter, and `term.confirm(prompt)` asks a yes-or-no question that one key answers. Both draw on stderr, so `$(cyber pick.cy)` takes only what the program prints. When stdin is not a terminal, `select` lists the items with numbers and reads a line, and `confirm` reads `y` or `n`:
+```cy
+use term
+
+targets := {'staging', 'production'}
+if term.select('Deploy to?', targets)! |i|:
+    if term.confirm('Deploy to %{targets[i]}?')!:
+        print('deploying')
+```
+`term.raw()` puts stdin in raw mode for a display of your own: each key comes as it is pressed and is not shown. `read()` returns a `term.Key`, or `none` at the end of the input, and `key.name()` gives one name to `switch` on, such as `'a'`, `'A'`, `'space'`, `'enter'`, `'up'`, `'f5'`, `'ctrl+c'`, `'alt+x'` or `'shift+tab'`:
+```cy
+use term
+
+keys := term.raw()!
+while keys.read()! |key|:
+    switch key.name():
+        case 'up', 'k': print('up')
+        case 'down', 'j': print('down')
+        case 'q', 'escape': break
+        else: pass
+```
+The terminal goes back as it was when the value ends, and also when the program calls `os.exit`, panics or ends by Ctrl-C. Ctrl-C keeps its signal, so it still ends the program or reaches an `os.Trap`; `term.raw({signals: false})` reads it as the key `'ctrl+c'`, and Ctrl-Z and Ctrl-\ too. Ctrl-Z stops the program with the terminal as it was, and raw mode comes back when the shell continues it. Output works as usual in raw mode: `print` starts a new line. `term.read_key()` reads one key with raw mode on only for it, for "press any key". A raw value on a pipe is `error.NotTerminal`. The keys come from the buffer of `os.input`, so what `input` read past its line is not lost. A lone Escape is told apart from the start of a sequence by a wait of 50 ms. `term.parse_keys(bytes)` reads the keys in bytes, as from an `os.Pty`.
 
 ### Differences.
 The `diff` module finds the lines that two texts do not share, with the shortest edit script as `git diff` finds it. `diff.unified(a, b)` writes it in the format of `diff -u`, and `diff.apply(text, patch)` applies such a patch, one that `diff`, `git diff` or `unified` wrote:

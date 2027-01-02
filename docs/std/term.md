@@ -29,6 +29,12 @@ test.assert(term.width() > 0)
 | `progress(total, label)` | A progress bar on stderr: `add(n)`, `set(n)`, `finish()`, `line(width)`. |
 | `interactive(stream)` | Whether the stream is a terminal that takes escape codes. |
 | `clear_line()`, `cursor_up(n)`, `hide_cursor()` ... | Escape codes to move the cursor and clear. |
+| `select(prompt, items)` | The index of the item picked with the arrow keys and Enter, or `none`. |
+| `confirm(prompt)`, `confirm(prompt, default)` | Yes or no, by one key. |
+| `raw()`, `raw({signals: false})` | stdin in raw mode until the value ends: `read()` gives each `?Key`. |
+| `read_key()` | One key, with raw mode only for it. |
+| `Key` | `code`, `char`, `ctrl`, `alt`, `shift`, and `name()` as `'ctrl+c'` or `'up'`. |
+| `parse_keys(bytes)` | The keys in bytes that a terminal sent. |
 
 `cyber doc --api term` prints every signature.
 
@@ -83,6 +89,34 @@ call `finish` first.
 
 `size()` is `none` when neither stdout nor stderr is a terminal, as under `cron`, unless `COLUMNS` and `LINES` are
 both set. `width()` then returns `COLUMNS` or 80.
+
+## Keys
+
+```cy
+use term
+use test
+
+keys := term.parse_keys('\x1b[Aq\x03\x1b[1;5C')
+test.eq('up', keys[0].name())
+test.eq('q', keys[1].name())
+test.eq('ctrl+c', keys[2].name())
+test.eq('ctrl+right', keys[3].name())
+```
+
+`term.raw()!` gives a `Raw` value, and stdin stays in raw mode while it lives: `while keys.read()! |key|:`. It goes
+back when the value ends, when the program calls `os.exit` or panics, and after Ctrl-C. Ctrl-Z stops the program with
+the terminal as it was, and raw mode comes back when the shell continues it. `select` and `confirm` draw on stderr and
+read a line when stdin is not a terminal. `raw` and `read_key` give `error.NotTerminal` there.
+
+Ctrl-C is not a key by default: it ends the program, or reaches an `os.Trap`. `raw({signals: false})` reads Ctrl-C,
+Ctrl-Z and Ctrl-\ as keys; then a loop must end on one of them. A lone Escape is a key after 50 ms without more bytes,
+so a fast `Esc` then `[A` reads as Up, as in other programs. Terminals do not send Shift with a character, nor Ctrl
+with most keys that are not letters: `'A'` is Shift-A, and Ctrl-1 comes as `'1'`. A mouse, a change of the size and
+a paste come as sequences that `read` leaves out.
+
+Ctrl-C in `select` or `confirm` clears the menu and shows the cursor, and then sends SIGINT to the program, which
+ends it unless an `os.Trap` catches it. A panic while `select` runs leaves the cursor hidden; `term.show_cursor()`
+shows it again.
 
 ## Real programs
 

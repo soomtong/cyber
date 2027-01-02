@@ -734,3 +734,575 @@ fn (&Progress) line(width int) -> str:
         return truncate(head + tail.trim_left(' '), width)
     filled := done * bar_w / self.total
     return head + '[' + '█'.repeat(filled) + '░'.repeat(bar_w - filled) + ']' + tail
+
+-- Keys.
+
+--| Why `raw` or a read of keys failed.
+type KeyError error:
+    --| stdin is not a terminal, as in a pipe or a file: it has no keys to read.
+    case NotTerminal
+    --| Reading stdin failed.
+    case Read
+
+--| A key that has no character, or `.char` for one that has.
+type KeyCode enum:
+    case char
+    case enter
+    case tab
+    case backspace
+    case escape
+    case up
+    case down
+    case left
+    case right
+    case home
+    case end
+    case page_up
+    case page_down
+    case insert
+    case delete
+    case f1
+    case f2
+    case f3
+    case f4
+    case f5
+    case f6
+    case f7
+    case f8
+    case f9
+    case f10
+    case f11
+    case f12
+
+--| A key that was pressed. `char` is the character of a `.char` key as typed (`'A'` with Shift), or for a key with
+--| Ctrl the letter (`'c'` for Ctrl-C). Terminals do not send Shift with a character, nor Ctrl with most keys that are
+--| not letters.
+type Key:
+    code  KeyCode
+    char  str  = ''
+    ctrl  bool = false
+    alt   bool = false
+    shift bool = false
+
+--| The key as one name, to `switch` on: `'a'`, `'A'`, `'space'`, `'enter'`, `'up'`, `'f5'`, with `ctrl+`, `alt+` and
+--| `shift+` before it in this order, as `'ctrl+c'`, `'alt+x'`, `'shift+tab'` and `'ctrl+shift+up'`.
+fn (&Key) name() -> str:
+    var base str = ''
+    if self.code == .char:
+        base = if (self.char == ' ') 'space' else self.char
+    else:
+        full := '%{self.code}'
+        base = full[full.index('.').? + 1..]
+    var res str = ''
+    if self.ctrl:
+        res += 'ctrl+'
+    if self.alt:
+        res += 'alt+'
+    if self.shift:
+        res += 'shift+'
+    return res + base
+
+--| How `raw` sets the terminal.
+type RawOptions:
+    --| Whether Ctrl-C, Ctrl-Z and Ctrl-\ keep their signals: Ctrl-C ends the program, or reaches an `os.Trap`, and
+    --| Ctrl-Z stops it until the shell continues it. Off, they come as the keys `'ctrl+c'`, `'ctrl+z'` and `'ctrl+\'`.
+    signals bool = true
+
+--| stdin in raw mode: each key comes as it is pressed, and the terminal does not show it. The terminal goes back as it
+--| was when the value ends, and also when the program exits, panics or ends with a signal. See `raw`.
+type Raw:
+    with NoCopy
+    -id  int
+    -- Bytes read and not yet made into keys: the start of a sequence that is not whole yet.
+    -buf []byte = {}
+    -- The rest of a control sequence that was too long is left out, up to its final byte.
+    -skipping bool = false
+
+fn (&Raw) @deinit():
+    os._raw_off(self.id)
+
+--| Puts stdin in raw mode until the value ends, to read keys one at a time with `Raw.read`. `error.NotTerminal` when
+--| stdin is not a terminal. Output keeps working as usual: `print` starts a new line. Values that are alive at once
+--| share the mode of the first.
+--| ```cy
+--| keys := term.raw()!
+--| while keys.read()! |key|:
+--|     switch key.name():
+--|         case 'up', 'k': move(-1)
+--|         case 'down', 'j': move(1)
+--|         case 'enter': break
+--|         case 'q', 'escape': return
+--|         else: pass
+--| ```
+fn raw() -> KeyError!Raw:
+    return raw({})
+
+--| `raw` with options, such as `{signals: false}` to read Ctrl-C as a key.
+fn raw(opts RawOptions) -> KeyError!Raw:
+    id := os._raw_on(opts.signals)
+    if id == 0:
+        return error.NotTerminal
+    return Raw{id: id}
+
+--| Waits for a key and returns it, or `none` at the end of the input. A lone Escape is told apart from the start of
+--| a sequence by waiting 50 ms for more. In a fiber, the other fibers run while it waits for the first byte.
+#[runs_script]
+fn (&&Raw) read() -> KeyError!?Key:
+    while true:
+        while self.skipping and self.buf.len() > 0:
+            c := self.buf[0]
+            if c < 0x20 or c > 0x7e:
+                self.skipping = false
+                break
+            self.buf = self.buf[1..]
+            if c >= 0x40:
+                self.skipping = false
+        if self.buf.len() > 0:
+            p := parse_one(str(self.buf), 0, false)
+            if p.len > 0:
+                self.buf = self.buf[p.len..]
+                if p.open:
+                    self.skipping = true
+                if p.key |k|:
+                    return k
+                continue
+            -- The start of a sequence: its rest comes at once, or it was a key of its own.
+            if self.fill(EscapeWaitMs)! != 0:
+                q := parse_one(str(self.buf), 0, true)
+                self.buf = self.buf[q.len..]
+                if q.key |k|:
+                    return k
+            continue
+        if self.fill(-1)! == 1:
+            return none
+    return none
+
+--| Waits for one key with the terminal in raw mode, and puts the terminal back: for "press any key" or a `y` or `n`
+--| without Enter. `error.NotTerminal` when stdin is not a terminal.
+#[runs_script]
+fn read_key() -> KeyError!?Key:
+    return read_key({})
+
+--| `read_key` with options.
+#[runs_script]
+fn read_key(opts RawOptions) -> KeyError!?Key:
+    var keys Raw = raw(opts)!
+    return keys.read()
+
+-const EscapeWaitMs = 50
+
+-- Adds the bytes that stdin has to `buf`. Returns 0 when it added some, 1 at the end of the input and 3 when none came
+-- within `wait_ms` (-1 waits as long as it takes).
+#[runs_script]
+-fn (&&Raw) fill(wait_ms int) -> KeyError!int:
+    status := []int(1, 0)
+    while true:
+        got := os._raw_read(wait_ms, wait_ms < 0 and @in_fiber(), status)
+        switch status[0]:
+            case 0:
+                self.buf.append(got.span())
+                return 0
+            case 1, 3:
+                return status[0]
+            case 2:
+                @await_fd(0, 1)
+            case 4:
+                pass
+            case 5:
+                @fiber_sleep(10_000_000)
+            else:
+                return error.Read
+    return 0
+
+-- Menus.
+
+-- The most items that `select` shows at once; the list scrolls past them.
+-const SelectRows = 10
+
+--| Asks to pick one of `items` and returns its index, or `none` when the user gives up (Escape, `q`, Ctrl-D, the end
+--| of the input) or `items` is empty. At a terminal, the list is drawn on stderr, so that `$(cyber pick.cy)` takes
+--| only what the program prints: the arrow keys, `j` and `k`, Tab, Home, End and the page keys move, and Enter picks.
+--| Afterwards the list goes away and the line of `prompt` shows the choice. Ctrl-C clears the list and then sends
+--| SIGINT to the program, which ends it unless an `os.Trap` catches it; then `select` returns `none`. When stdin or
+--| stderr is not a terminal, the items are listed with numbers and a line is read: the text of an item or a number
+--| from 1, and `none` for another line.
+--| ```cy
+--| i := term.select('Deploy to?', {'staging', 'production'})! ?else return
+--| ```
+#[runs_script]
+fn select(prompt str, items []str) -> KeyError!?int:
+    if items.len() == 0:
+        return none
+    if !os.stdin().is_terminal() or !interactive(.stderr):
+        return select_line(prompt, items)
+    var stopped bool = false
+    picked := select_keys(one_line(prompt), items, &&stopped)!
+    if stopped:
+        interrupt()
+    return picked
+
+-- The menu of `select` in raw mode. Sets `stopped` for Ctrl-C, after the list went away and the terminal came back.
+#[runs_script]
+-fn select_keys(prompt str, items []str, stopped &&bool) -> KeyError!?int:
+    -- Without signals, so that Ctrl-C clears the list and shows the cursor before the program ends.
+    var keys Raw = raw({signals: false})!
+    n := items.len()
+    var rows int = 24
+    if size() |sz|:
+        rows = sz.rows
+    shown := min(min(n, max(rows - 2, 1)), SelectRows)
+    var cur int = 0
+    var top int = 0
+    var drawn int = 0
+    var picked ?int = none
+    head := style('? ', {fg: .green}, .stderr) + style(truncate(prompt, max(width() - 3, 1)), {bold: true}, .stderr)
+    err_write(hide_cursor() + head + '\n')
+    while true:
+        if cur < top:
+            top = cur
+        if cur >= top + shown:
+            top = cur - shown + 1
+        var out str = '\r' + cursor_up(drawn) + clear_below()
+        w := max(width() - 3, 1)
+        for top..top + shown |i|:
+            text := truncate(one_line(items[i]), w)
+            if i == cur:
+                out += style('> ' + text, {fg: .cyan, bold: true}, .stderr) + '\n'
+            else:
+                out += '  ' + text + '\n'
+        err_write(out)
+        drawn = shown
+        key := keys.read() !else |err|:
+            err_write(show_cursor())
+            return err
+        k := key ?else break
+        switch k.name():
+            case 'up', 'k', 'ctrl+p', 'shift+tab':
+                cur = (cur + n - 1) % n
+            case 'down', 'j', 'ctrl+n', 'tab':
+                cur = (cur + 1) % n
+            case 'home':
+                cur = 0
+            case 'end':
+                cur = n - 1
+            case 'page_up':
+                cur = max(cur - shown, 0)
+            case 'page_down':
+                cur = min(cur + shown, n - 1)
+            case 'enter':
+                picked = cur
+                break
+            case 'ctrl+c':
+                stopped.* = true
+                break
+            case 'escape', 'q', 'ctrl+d':
+                break
+            else:
+                pass
+    -- The list goes away, and the line of the prompt keeps the choice.
+    var last str = '\r' + cursor_up(drawn + 1) + clear_below() + head
+    if picked |i|:
+        last += ' ' + style(truncate(one_line(items[i]), max(width() - display_width(strip(head)) - 2, 1)), {fg: .cyan}, .stderr)
+    err_write(last + '\n' + show_cursor())
+    return picked
+
+#[runs_script]
+-fn select_line(prompt str, items []str) -> KeyError!?int:
+    var out str = prompt + '\n'
+    for 0..items.len() |i|:
+        out += '  %{i + 1}) %{items[i]}\n'
+    err_write(out + '[1-%{items.len()}]: ')
+    line := os.read_line() !else return error.Read
+    text := (line ?else return none).trim({' ', '\t'})
+    for 0..items.len() |i|:
+        if items[i] == text:
+            return i
+    if text.len() > 0 and text[0] >= '0' and text[0] <= '9':
+        num := int.parse(text) !else return none
+        if num >= 1 and num <= items.len():
+            return num - 1
+    return none
+
+--| Asks a yes-or-no question and returns the answer: `y` or `n` without Enter at a terminal, where Enter and Escape
+--| are no. See `confirm(prompt, default)`.
+#[runs_script]
+fn confirm(prompt str) -> KeyError!bool:
+    return confirm(prompt, false)
+
+--| Asks a yes-or-no question on stderr and returns the answer. At a terminal one key answers: `y` or `n`, and Enter
+--| takes `default`; Escape, Ctrl-D and the end of the input are no. Ctrl-C ends the line and sends SIGINT, as in
+--| `select`, and is no when an `os.Trap` catches it. When stdin or stderr is not a terminal, a line is read: `y` or
+--| `yes` is true, `n` or `no` false, and another line or the end of the input `default`.
+#[runs_script]
+fn confirm(prompt str, default bool) -> KeyError!bool:
+    hint := if (default) '[Y/n]' else '[y/N]'
+    if !os.stdin().is_terminal() or !interactive(.stderr):
+        err_write('%{prompt} %{hint} ')
+        line := os.read_line() !else return error.Read
+        switch (line ?else '').trim({' ', '\t'}).lower():
+            case 'y', 'yes': return true
+            case 'n', 'no': return false
+            else: return default
+    var stopped bool = false
+    answer := confirm_key('%{one_line(prompt)} %{hint} ', default, &&stopped)!
+    if stopped:
+        interrupt()
+    return answer
+
+#[runs_script]
+-fn confirm_key(line str, default bool, stopped &&bool) -> KeyError!bool:
+    -- Raw mode comes first, so that a key typed while the prompt is written is not echoed.
+    var keys Raw = raw({signals: false})!
+    err_write(line)
+    var answer bool = false
+    while true:
+        key := keys.read() !else |err|:
+            err_write('\n')
+            return err
+        k := key ?else break
+        switch k.name():
+            case 'y', 'Y':
+                answer = true
+                break
+            case 'n', 'N', 'escape', 'ctrl+d':
+                break
+            case 'ctrl+c':
+                stopped.* = true
+                break
+            case 'enter':
+                answer = default
+                break
+            else:
+                pass
+    err_write((if (answer) 'yes' else 'no') + '\n')
+    return answer
+
+-- Sends SIGINT to the program, as Ctrl-C would have, after a menu put the screen and the terminal back. Where it
+-- cannot be sent (Windows), the program ends with 130.
+-fn interrupt():
+    os.send_signal(os.pid(), .interrupt) !else:
+        os.exit(130)
+
+-- A text for one line of a menu: control characters other than escape codes become spaces.
+-fn one_line(s str) -> str:
+    var buf []byte = {}
+    for 0..s.len() |i|:
+        c := s[i]
+        buf.append(if ((c < 0x20 and c != 0x1b) or c == 0x7f) byte(' ') else c)
+    return str(buf)
+
+-- Writes to stderr, and leaves out what cannot be written.
+-fn err_write(text str):
+    _ = os.stderr().write(text) !else return
+
+--| Reads the keys in bytes that a terminal sent, as `Raw.read` does: for a test, or for what came from an `os.Pty`.
+--| A sequence that is not known is left out whole, and a sequence cut at the end gives its keys one by one.
+fn parse_keys(bytes str) -> []Key:
+    res := []Key{}
+    i := 0
+    while i < bytes.len():
+        p := parse_one(bytes, i, true)
+        if p.key |k|:
+            res.append(k)
+        i += p.len
+    return res
+
+-type Parsed:
+    key ?Key
+    -- The bytes taken, or 0 when the key is not whole yet and `final` is false.
+    len int
+    -- A control sequence too long to be a key was cut at the end: its rest is left out when it comes.
+    open bool = false
+
+-fn key(code KeyCode) -> Key:
+    return Key{code: code}
+
+-fn char_key(c str) -> Key:
+    return Key{code: .char, char: c}
+
+-fn ctrl_key(c str) -> Key:
+    return Key{code: .char, char: c, ctrl: true}
+
+-- The key at `s[i]`. `final` says that no more bytes come, so that a cut sequence is read as it is.
+-fn parse_one(s str, i int, final bool) -> Parsed:
+    b := s[i]
+    if b == 0x1b:
+        if i + 1 >= s.len():
+            return if (final) Parsed{key: key(.escape), len: 1} else Parsed{key: none, len: 0}
+        c := s[i + 1]
+        if c == '[':
+            return parse_csi(s, i, final)
+        if c == 'O':
+            if i + 2 >= s.len():
+                if !final:
+                    return Parsed{key: none, len: 0}
+                var k Key = char_key('O')
+                k.alt = true
+                return Parsed{key: k, len: 2}
+            x := s[i + 2]
+            if x >= 0x40 and x <= 0x7e:
+                return Parsed{key: ss3_key(x), len: 3}
+            var k Key = char_key('O')
+            k.alt = true
+            return Parsed{key: k, len: 2}
+        if c == 0x1b:
+            -- `ESC ESC [ ...` is Alt and the key of the sequence, as rxvt sends it.
+            if i + 2 >= s.len() and !final:
+                return Parsed{key: none, len: 0}
+            if i + 2 < s.len() and (s[i + 2] == '[' or s[i + 2] == 'O'):
+                p := parse_one(s, i + 1, final)
+                if p.len == 0:
+                    return p
+                if p.key |k|:
+                    if k.code != .char:
+                        var alt Key = k
+                        alt.alt = true
+                        return Parsed{key: alt, len: p.len + 1}
+            return Parsed{key: key(.escape), len: 1}
+        -- Alt and a key.
+        p := parse_one(s, i + 1, final)
+        if p.len == 0:
+            return p
+        if p.key |k|:
+            var alt Key = k
+            alt.alt = true
+            return Parsed{key: alt, len: p.len + 1}
+        return Parsed{key: none, len: p.len + 1}
+    if b == '\r' or b == '\n':
+        return Parsed{key: key(.enter), len: 1}
+    if b == '\t':
+        return Parsed{key: key(.tab), len: 1}
+    if b == 0x7f or b == 0x08:
+        return Parsed{key: key(.backspace), len: 1}
+    if b == 0:
+        return Parsed{key: ctrl_key(' '), len: 1}
+    if b >= 1 and b <= 26:
+        return Parsed{key: ctrl_key(str(byte('a' + b - 1))), len: 1}
+    if b >= 28 and b <= 31:
+        return Parsed{key: ctrl_key('\\]^_'[b - 28..b - 27]), len: 1}
+    if b < 0x80:
+        return Parsed{key: char_key(s[i..i + 1]), len: 1}
+    -- A character of UTF-8.
+    n := if (b >= 0xf0 and b < 0xf8) 4 else if (b >= 0xe0) 3 else if (b >= 0xc0) 2 else 1
+    -- The lead byte and the continuation bytes after it, at most `n`.
+    j := i + 1
+    while j < i + n and j < s.len() and s[j] >= 0x80 and s[j] < 0xc0:
+        j += 1
+    if j == s.len() and j < i + n and !final:
+        return Parsed{key: none, len: 0}
+    ch := s[i..j]
+    if j < i + n or n == 1 or !str.is_utf8(ch.span()):
+        return Parsed{key: char_key('\u{fffd}'), len: j - i}
+    return Parsed{key: char_key(ch), len: n}
+
+-- The key of `ESC O x`, or `none`.
+-fn ss3_key(x byte) -> ?Key:
+    switch x:
+        case 'A': return key(.up)
+        case 'B': return key(.down)
+        case 'C': return key(.right)
+        case 'D': return key(.left)
+        case 'H': return key(.home)
+        case 'F': return key(.end)
+        case 'P': return key(.f1)
+        case 'Q': return key(.f2)
+        case 'R': return key(.f3)
+        case 'S': return key(.f4)
+        else: return none
+
+-- Past this many bytes, a control sequence is left out: it is not of a key.
+-const CsiMax = 32
+
+-- `ESC [ params final`. One longer than `CsiMax` is left out up to its final byte, and so is what came of it so far.
+-fn parse_csi(s str, i int, final bool) -> Parsed:
+    -- `ESC [ [ A` to `E`: F1 to F5 of the Linux console.
+    if i + 2 < s.len() and s[i + 2] == '[':
+        if i + 3 >= s.len():
+            if !final:
+                return Parsed{key: none, len: 0}
+        else:
+            f := s[i + 3]
+            if f >= 'A' and f <= 'E':
+                return Parsed{key: tilde_key(11 + int(f - 'A')), len: 4}
+    j := i + 2
+    while j < s.len():
+        c := s[j]
+        if c >= 0x40 and c <= 0x7e:
+            if j - i >= CsiMax:
+                return Parsed{key: none, len: j + 1 - i}
+            return Parsed{key: csi_key(s[i + 2..j], c), len: j + 1 - i}
+        if c < 0x20 or c > 0x3f:
+            -- Not a control sequence: `ESC [` as Alt and `[`, and the rest as keys.
+            var k Key = char_key('[')
+            k.alt = true
+            return Parsed{key: k, len: 2}
+        j += 1
+    if j - i >= CsiMax:
+        return Parsed{key: none, len: j - i, open: true}
+    if !final:
+        return Parsed{key: none, len: 0}
+    var k Key = char_key('[')
+    k.alt = true
+    return Parsed{key: k, len: 2}
+
+-fn csi_key(params str, final byte) -> ?Key:
+    nums := []int{}
+    for params.split(';') |part|:
+        n := int.parse(part) !else 0
+        nums.append(n)
+    var res ?Key = none
+    switch final:
+        case 'A': res = key(.up)
+        case 'B': res = key(.down)
+        case 'C': res = key(.right)
+        case 'D': res = key(.left)
+        case 'H': res = key(.home)
+        case 'F': res = key(.end)
+        case 'P': res = key(.f1)
+        case 'Q': res = key(.f2)
+        case 'R': res = key(.f3)
+        case 'S': res = key(.f4)
+        case 'Z':
+            var k Key = key(.tab)
+            k.shift = true
+            return k
+        case '~':
+            if nums.len() == 0:
+                return none
+            res = tilde_key(nums[0])
+        else:
+            return none
+    var k Key = res ?else return none
+    -- A key with a letter as its final byte has no first number or 1: `ESC [ 24;80 R` is the report of a position,
+    -- not F3.
+    if final != '~' and nums.len() >= 1 and nums[0] > 1:
+        return none
+    -- `1;m`: the bits of m - 1 are Shift, Alt, Ctrl and Meta, which is read as Alt.
+    if nums.len() >= 2 and nums[1] >= 2 and nums[1] <= 16:
+        m := nums[1] - 1
+        k.shift = m && 1 != 0
+        k.alt = m && 2 != 0 or m && 8 != 0
+        k.ctrl = m && 4 != 0
+    return k
+
+-fn tilde_key(n int) -> ?Key:
+    switch n:
+        case 1, 7: return key(.home)
+        case 2: return key(.insert)
+        case 3: return key(.delete)
+        case 4, 8: return key(.end)
+        case 5: return key(.page_up)
+        case 6: return key(.page_down)
+        case 11: return key(.f1)
+        case 12: return key(.f2)
+        case 13: return key(.f3)
+        case 14: return key(.f4)
+        case 15: return key(.f5)
+        case 17: return key(.f6)
+        case 18: return key(.f7)
+        case 19: return key(.f8)
+        case 20: return key(.f9)
+        case 21: return key(.f10)
+        case 23: return key(.f11)
+        case 24: return key(.f12)
+        else: return none

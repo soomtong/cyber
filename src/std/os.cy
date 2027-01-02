@@ -218,6 +218,12 @@ fn (&StdinLines) next(count &int) -> Error!?str:
 #[bind] -fn _stdin_op(op int, n int) -> CmdRaw
 
 #[bind] -fn _is_terminal(handle int) -> bool
+#[bind] -fn _restore_terminal()
+
+-- For `term.raw`, in `os` because they read its stdin buffer (`os_keys.zig`).
+#[bind] fn _raw_on(signals bool) -> int
+#[bind] fn _raw_off(id int)
+#[bind] fn _raw_read(wait_ms int, nowait bool, status [&]int) -> str
 
 const AccessExists  = c_int(0)  -- F_OK
 const AccessRead    = c_int(4)  -- R_OK
@@ -1201,6 +1207,8 @@ fn (&Pty) kill():
 
 --| Exits the program with a status code.
 fn exit(status int) -> never:
+    -- A terminal in the raw mode of `term.raw` goes back as it was: the `@deinit` of its value does not run.
+    _restore_terminal()
     #if meta.system() == .windows:
         kernel32.ExitProcess(r32(status))
     #else:

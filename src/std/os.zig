@@ -12,6 +12,7 @@ const Symbol = bindings.Symbol;
 const os_watch = @import("os_watch.zig");
 const os_sysinfo = @import("os_sysinfo.zig");
 const os_pty = @import("os_pty.zig");
+const os_keys = @import("os_keys.zig");
 const is_wasm = builtin.target.cpu.arch.isWasm();
 
 const log = std.log.scoped(.os);
@@ -30,6 +31,10 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     
     .{"_stdin_op",      zErrFunc(stdinOp)},
     .{"_is_terminal",   zErrFunc(isTerminal)},
+    .{"_restore_terminal", zErrFunc(restoreTerminal)},
+    .{"_raw_on",        zErrFunc(os_keys.rawOn)},
+    .{"_raw_off",       zErrFunc(os_keys.rawOff)},
+    .{"_raw_read",      zErrFunc(os_keys.rawRead)},
     .{"_cmd_run",       zErrFunc(cmdRun)},
     .{"_proc_op",       zErrFunc(procOp)},
     .{"_proc_free",     zErrFunc(procFree)},
@@ -1657,9 +1662,9 @@ const StdinBuf = struct {
     /// How far `pending` has been searched for a line break.
     scanned: usize = 0,
 };
-var stdin_buf: StdinBuf = .{};
+pub var stdin_buf: StdinBuf = .{};
 /// The allocator of the buffer and of the texts it gives. They outlive any VM.
-const stdin_alloc = if (is_wasm) std.heap.wasm_allocator else std.heap.smp_allocator;
+pub const stdin_alloc = if (is_wasm) std.heap.wasm_allocator else std.heap.smp_allocator;
 
 /// Mirrored by `stdin_op` in `os.cy`.
 const StdinOp = enum(i64) {
@@ -1671,11 +1676,11 @@ const StdinOp = enum(i64) {
     read = 3,
 };
 
-const ReadSome = enum { data, eof, interrupted, would_block };
+pub const ReadSome = enum { data, eof, interrupted, would_block };
 
 /// Reads what stdin has into `stdin_buf.pending`. A POSIX stdin is polled so that the host can stop the VM while the
 /// script waits (`cl_vm_interrupt`). Windows and wasm block in the read.
-fn stdinReadSome(t: *C.Thread, nowait: bool) !ReadSome {
+pub fn stdinReadSome(t: *C.Thread, nowait: bool) !ReadSome {
     const file = std.Io.File.stdin();
     if (comptime !is_wasm and builtin.os.tag != .windows) {
         if (nowait) {
@@ -1702,7 +1707,7 @@ fn stdinReadSome(t: *C.Thread, nowait: bool) !ReadSome {
 }
 
 /// Removes the first `n` bytes of `pending`.
-fn stdinDrop(n: usize) void {
+pub fn stdinDrop(n: usize) void {
     const b = &stdin_buf;
     const rest = b.pending.items.len - n;
     std.mem.copyForwards(u8, b.pending.items[0..rest], b.pending.items[n..]);
@@ -1892,6 +1897,13 @@ pub fn hostname(t: *C.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
+/// `fn _restore_terminal()`: puts back a terminal that `term.raw` set, before `os.exit`.
+fn restoreTerminal(t: *C.Thread) anyerror!C.Ret {
+    _ = C.thread_ret(t, void);
+    os_keys.restoreTerminal();
+    return C.RetOk;
+}
+
 /// `fn _is_terminal(handle int) -> bool`: whether the handle is a terminal (a console on Windows).
 pub fn isTerminal(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, bool);
@@ -1923,6 +1935,49 @@ var trap_counts: [trap_signal_count]std.atomic.Value(u32) = @splat(.init(0));
 var trap_refs: [trap_signal_count]u32 = @splat(0);
 var trap_prev: if (trap_signals.len > 0) [trap_signal_count]std.posix.Sigaction else void = undefined;
 var trap_lock: std.Io.Mutex = .init;
+/// Whether a `Trap` catches each signal, for the handler, which cannot take `trap_lock`.
+var trap_catching: [trap_signal_count]std.atomic.Value(u32) = @splat(.init(0));
+/// What needs the handler of each signal: the `Trap`s that catch it (one use while there are any) and the raw mode of
+/// `term` (`os_keys.zig`) for the first four. One handler serves both, so that they can start and end in any order:
+/// `trap_prev` holds the action from before the first use, and the last use puts it back. Guarded by `trap_lock`.
+var sig_users: [trap_signal_count]u32 = @splat(0);
+
+/// Whether a `Trap` catches `Signal` `i`: then a Ctrl-C does not end the process, and raw mode stays.
+pub fn trapCatches(i: usize) bool {
+    if (i >= trap_signal_count) return false;
+    return trap_catching[i].load(.acquire) > 0;
+}
+
+/// Adds or removes a use of the handler of signal `i`. The caller holds `trap_lock`.
+fn sigUse(i: usize, add: bool) void {
+    if (comptime trap_signals.len == 0) return;
+    if (add) {
+        sig_users[i] += 1;
+        if (sig_users[i] != 1) return;
+        std.posix.sigaction(trap_signals[i], null, &trap_prev[i]);
+        // With `RESTART`, a read or a wait of the script goes on after the signal instead of failing.
+        var act: std.posix.Sigaction = .{
+            .handler = .{ .handler = signalHandler },
+            .mask = std.posix.sigemptyset(),
+            .flags = std.posix.SA.RESTART,
+        };
+        std.posix.sigaction(trap_signals[i], &act, null);
+    } else {
+        sig_users[i] -= 1;
+        if (sig_users[i] != 0) return;
+        std.posix.sigaction(trap_signals[i], &trap_prev[i], null);
+    }
+}
+
+/// Adds or removes the use of the raw mode of `term`: SIGINT, SIGTERM, SIGHUP and SIGQUIT put the terminal back
+/// before they end the process.
+pub fn rawSignalsUse(add: bool) void {
+    if (comptime trap_signals.len == 0) return;
+    const io = stdx.io();
+    trap_lock.lockUncancelable(io);
+    defer trap_lock.unlock(io);
+    for (0..4) |i| sigUse(i, add);
+}
 
 const TrapState = struct {
     mask: u32,
@@ -1935,13 +1990,33 @@ const TrapState = struct {
 var trap_table: std.AutoHashMapUnmanaged(usize, *TrapState) = .empty;
 var trap_next_id: usize = 1;
 
-fn trapSignalHandler(sig: std.posix.SIG) callconv(.c) void {
+/// The handler of the signals of `trap_signals`. A `Trap` that catches the signal counts it. Otherwise the action from
+/// before goes on: a handler of the host is called, an ignored signal stays ignored, and the default action ends the
+/// process after the raw mode of `term` puts the terminal back.
+fn signalHandler(sig: std.posix.SIG) callconv(.c) void {
     if (comptime trap_signals.len == 0) return;
+    const saved_errno = std.c._errno().*;
+    defer std.c._errno().* = saved_errno;
     for (trap_signals, 0..) |s, i| {
-        if (s == sig) {
+        if (s != sig) continue;
+        if (trap_catching[i].load(.acquire) > 0) {
             _ = trap_counts[i].fetchAdd(1, .monotonic);
             return;
         }
+        const prev = trap_prev[i];
+        if (prev.handler.handler == std.posix.SIG.IGN) return;
+        if (prev.handler.handler != std.posix.SIG.DFL) {
+            // A handler of the host. One that takes `siginfo_t` cannot be called with this signature.
+            if (prev.flags & std.posix.SA.SIGINFO == 0) {
+                if (prev.handler.handler) |f| f(sig);
+            }
+            return;
+        }
+        os_keys.restoreForSignal();
+        var dfl: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
+        std.posix.sigaction(sig, &dfl, null);
+        _ = std.c.raise(sig);
+        return;
     }
 }
 
@@ -1974,20 +2049,11 @@ fn trapRetain(mask: u32, add: bool) void {
             trap_refs[i] -= 1;
             if (trap_refs[i] != 0) continue;
         }
+        trap_catching[i].store(trap_refs[i], .release);
         if (comptime builtin.os.tag == .windows) {
             if (i == 0) _ = win_signal.SetConsoleCtrlHandler(trapConsoleHandler, if (add) .TRUE else .FALSE);
-        } else if (comptime trap_signals.len > 0) {
-            if (add) {
-                // With `RESTART`, a read or a wait of the script goes on after the signal instead of failing.
-                var act: std.posix.Sigaction = .{
-                    .handler = .{ .handler = trapSignalHandler },
-                    .mask = std.posix.sigemptyset(),
-                    .flags = std.posix.SA.RESTART,
-                };
-                std.posix.sigaction(trap_signals[i], &act, &trap_prev[i]);
-            } else {
-                std.posix.sigaction(trap_signals[i], &trap_prev[i], null);
-            }
+        } else {
+            sigUse(i, add);
         }
     }
 }

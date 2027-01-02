@@ -3,9 +3,13 @@
 -- Not a behavior test: the runner has no stdin to give.
 use os
 use io
+use term
 use test
 
 test.eq(false, os.stdin().is_terminal())
+-- No keys to read from a pipe.
+test.eq(error.NotTerminal, term.raw().unwrap_error())
+test.eq(error.NotTerminal, term.read_key().unwrap_error())
 
 -- `input` prints its prompt only at a terminal: a pipe is not asked.
 test.eq('Ann', os.input('Name: ')!.?)

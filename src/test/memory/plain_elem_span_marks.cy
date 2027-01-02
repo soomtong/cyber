@@ -32,6 +32,16 @@ fn loops(o &[][]int, k int) -> int:
     r := first(o)
     return sum + s[0] + r.*
 
+-- A branch that gives a borrow of another value marks that value, not the inner list.
+fn other(o &[][]int, p &&[]int) -> int:
+    n := 5
+    r := if (n > 3) idn(&n) else first(o)
+    p.* = {}
+    return r.*
+
+fn idn(scope n &int) -> scope &int:
+    return n
+
 fn firsts(scope xs &[]int) -> scope [&]int:
     return xs.span()
 
@@ -47,5 +57,8 @@ zs := [][]int{{1, 5}, {2, 6}}
 ws := zs
 t.eq(pick(&ws, &&zs[1], 0), 1)
 t.eq(loops(&ws, -1), 6 + 6 + 6 + 1 + 1)
+ms := [][]int{{1, 5}, {2, 6}}
+ns := ms
+t.eq(other(&ns, &&ms[1]), 5)
 
 --cytest: pass

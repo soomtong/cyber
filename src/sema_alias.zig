@@ -8694,12 +8694,10 @@ fn plainSliceUnder(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
 fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unslotted: bool,
     group: *std.ArrayListUnmanaged(SlotRange), would_mark: *bool) !void {
     if (p.target == cy.NullId or c.alias_mark_sink != null) return;
-    const found = scopeResultCall(c, p.init, 0) orelse return;
-    const call = found.call;
     const t = c.varStack.items[p.target].decl_t;
     // Only a borrow of what such an inner list holds can point into its buffer (`&int` for `[][]int`, not `&[]It` for
-    // `[]It` of `It{ns []int}`).
-    if (!pointsIntoInner(c, t, found.lent_t, 0)) return;
+    // `[]It` of `It{ns []int}`), which `scopeResultCall` checks for each call it finds.
+    const call = scopeResultCall(c, p.init, t, 0) orelse return;
     const node = p.init.node;
     const local = try c.ir.newExpr(.local, t, node, .{ .id = p.target_ir });
     const range = if (t.kind() == .borrow or t.kind() == .ex_borrow) blk: {
@@ -8726,12 +8724,10 @@ fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unsl
     try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
 }
 
-/// A call of `scopeResultCall` and the type of what it is lent.
-const ScopeResultCall = struct { call: *ir.Expr, lent_t: *cy.Type };
-
-/// The call of a `scope` function of the program in the value `expr` whose result can point into a list inside an
-/// element of a list that it is lent (`holdScopeResult`), or null.
-fn scopeResultCall(c: *cy.Chunk, expr: *ir.Expr, depth: usize) ?ScopeResultCall {
+/// A call of a `scope` function of the program, or of a method of a trait with a `scope` parameter, in the value `expr`
+/// whose result can point into a list inside an element of a list that it is lent, for a local of the type `t`
+/// (`holdScopeResult`), or null. Each call that the value can come from is checked (`W{a: f(&n), b: first(o)}`).
+fn scopeResultCall(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, depth: usize) ?*ir.Expr {
     if (depth > 12) return null;
     const e = copiedFrom(c, expr);
     switch (e.code) {
@@ -8741,36 +8737,48 @@ fn scopeResultCall(c: *cy.Chunk, expr: *ir.Expr, depth: usize) ?ScopeResultCall 
             if (programScopeCall(c, e)) {
                 if (idx >= call.numArgs) return null;
                 if (lentType(c, call.args[idx])) |lent_t| {
-                    if (holdsInnerList(c, lent_t, 0, false)) return .{ .call = e, .lent_t = lent_t };
+                    if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) return e;
                 }
-                return scopeResultCall(c, call.args[idx], depth + 1);
+                return scopeResultCall(c, call.args[idx], t, depth + 1);
             }
             // A builtin view of the result (`pick(o, 1)[1..]`, `row(o).span()`, `&pick(o, 1)[0]`).
-            if (idx != cy.NullU8 and idx < call.numArgs) return scopeResultCall(c, call.args[idx], depth + 1);
+            if (idx != cy.NullU8 and idx < call.numArgs) return scopeResultCall(c, call.args[idx], t, depth + 1);
             // An element of a span (`@index_addr` of `Span` gives a pointer).
-            if (call.numArgs == 2 and std.mem.eql(u8, call.func.name(), "@index_addr")) return scopeResultCall(c, call.args[0], depth + 1);
+            if (call.numArgs == 2 and std.mem.eql(u8, call.func.name(), "@index_addr")) return scopeResultCall(c, call.args[0], t, depth + 1);
             return null;
+        },
+        .call_trait => {
+            // A `scope` parameter besides the receiver (`d.first(o)`); a borrow that the receiver gives cannot be kept.
+            const call = e.cast(.call_trait);
+            if (call.scope_idx == cy.NullU8 or call.scope_idx >= call.nargs) return null;
+            const arg = call.args[call.scope_idx];
+            if (lentType(c, arg)) |lent_t| {
+                if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) return e;
+            }
+            return scopeResultCall(c, arg, t, depth + 1);
         },
         .init => {
             const init = e.cast(.init);
             for (init.args[0..init.nargs]) |arg| {
-                if (scopeResultCall(c, arg, depth + 1)) |found| return found;
+                if (scopeResultCall(c, arg, t, depth + 1)) |found| return found;
             }
             return null;
         },
-        .lift => return scopeResultCall(c, e.cast(.lift).child, depth + 1),
-        .address_of => return scopeResultCall(c, e.cast(.address_of).expr, depth + 1),
-        .deref => return scopeResultCall(c, e.cast(.deref).expr, depth + 1),
-        .field => return scopeResultCall(c, e.cast(.field).rec, depth + 1),
-        .unwrap_nz => return scopeResultCall(c, e.cast(.unwrap_nz).option, depth + 1),
-        .unwrap_addr => return scopeResultCall(c, e.cast(.unwrap_addr).choice, depth + 1),
+        .init_case => return scopeResultCall(c, e.cast(.init_case).child, t, depth + 1),
+        .case => return scopeResultCall(c, e.cast(.case).child, t, depth + 1),
+        .lift => return scopeResultCall(c, e.cast(.lift).child, t, depth + 1),
+        .address_of => return scopeResultCall(c, e.cast(.address_of).expr, t, depth + 1),
+        .deref => return scopeResultCall(c, e.cast(.deref).expr, t, depth + 1),
+        .field => return scopeResultCall(c, e.cast(.field).rec, t, depth + 1),
+        .unwrap_nz => return scopeResultCall(c, e.cast(.unwrap_nz).option, t, depth + 1),
+        .unwrap_addr => return scopeResultCall(c, e.cast(.unwrap_addr).choice, t, depth + 1),
         .local => {
-            if (tempSrc(c, e)) |src| return scopeResultCall(c, src, depth + 1);
+            if (tempSrc(c, e)) |src| return scopeResultCall(c, src, t, depth + 1);
             // The `scope` calls that the branches of a branch expression give (`if (k == 0) first(o) else ...`).
             if (branchLocal(c, e)) |bl| {
                 const calls = c.alias_branch_calls.items;
                 for (calls[@min(bl.calls[0], calls.len)..@min(bl.calls[1], calls.len)]) |bc| {
-                    if (scopeResultCall(c, bc, depth + 1)) |found| return found;
+                    if (scopeResultCall(c, bc, t, depth + 1)) |found| return found;
                 }
             }
             return null;

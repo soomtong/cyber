@@ -48,6 +48,9 @@ const LocalVarS = struct {
 
     isParam: bool,
 
+    /// For a parameter, whether the body assigns it or takes `&&p` (`sema_alias.keptParam`), once it is asked.
+    rebound: enum(u2) { unknown, no, yes } = .unknown,
+
     /// If declaration has an initializer.
     hasInit: bool,
 

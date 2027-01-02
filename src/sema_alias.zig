@@ -8664,7 +8664,7 @@ fn borrowFromLocal(c: *cy.Chunk, b: *ir.Expr) !bool {
                     continue;
                 }
                 const id = liveLocalOfIr(c, cur.cast(.local).id) orelse return false;
-                return !c.varStack.items[id].inner.local.isParam;
+                return !keptParam(c, id);
             },
             else => return false,
         }
@@ -9033,12 +9033,28 @@ fn fieldOfBorrow(place: *ir.Expr) bool {
     return true;
 }
 
-/// Whether `expr` reads a parameter of the function (`p`, `self`), not a local that holds a borrow of something else.
+/// Whether `expr` reads a parameter of the function (`p`, `self`) that still holds what the caller lent, not a local
+/// that holds a borrow of something else (`keptParam`).
 fn isParamLocal(c: *cy.Chunk, expr: *ir.Expr) bool {
     if (expr.code != .local) return false;
     if (hiddenInit(c, expr) != null) return false;
     const id = liveLocalOfIr(c, expr.cast(.local).id) orelse return false;
-    return c.varStack.items[id].inner.local.isParam;
+    return keptParam(c, id);
+}
+
+/// Whether the local `id` is a parameter that the body never rebinds (`p = &hs.*[0]`, `&&p`), so that it points to what
+/// the caller lent, which the caller checks. The whole body is looked at once, so a later assignment in a loop counts.
+fn keptParam(c: *cy.Chunk, id: sema.LocalId) bool {
+    const local = &c.varStack.items[id].inner.local;
+    if (!local.isParam) return false;
+    switch (local.rebound) {
+        .no => return true,
+        .yes => return false,
+        .unknown => {},
+    }
+    const rebound = cy.sema_move.replacesVar(c.varStack.items[id].name(), c.proc().node);
+    local.rebound = if (rebound) .yes else .no;
+    return !rebound;
 }
 
 /// What a `scope` call is lent (`lentType`): a value of type `t`, which with `in_elems` can be in the elements of a list.

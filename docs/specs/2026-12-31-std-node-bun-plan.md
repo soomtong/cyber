@@ -229,6 +229,44 @@
 - 범위: SigV4 서명(`hash.hmac` · `sha256`), get · put · list · delete · head · presign, 멀티파트는 둘째. S3 호환(MinIO ·
   R2)을 엔드포인트 옵션으로 받는다. `http` 위 Cyber 코드로 짠다.
 
+### 4.10 로그 (`log` 모듈, std, 2027-01-02 결정)
+
+- Python `logging`, Go `log/slog`, Rust `log` · `tracing`, Zig `std.log`, Nim `std/logging`, Node `console` · pino.
+- 범위: 단계(debug · info · warn · error), 키-값 필드, 사람이 읽는 줄과 JSON Lines 두 형식, 기본은 stderr. 단계는 환경
+  변수나 코드로 정한다. 핸들러 계층 · 회전 파일은 첫 단계 밖.
+
+### 4.11 파일 잠금 (`os`, std, 2027-01-02 결정)
+
+- `flock(1)`, Python `fcntl.flock`, Rust `fs4` · std `File::lock`(1.89), Go `syscall.Flock`, Windows `LockFileEx`.
+- 범위: 배타 · 공유 잠금, 기다리지 않는 시도, 시간 한도, 값이 사라지면 풀림. cron 작업이 겹쳐 돌지 않게 하는 쓰임이 첫째.
+
+### 4.12 HTTP multipart/form-data (`http` · `http_server`, std, 2027-01-02 결정)
+
+- RFC 7578, Python `email` · `requests` `files=`, Go `mime/multipart`, Bun `FormData`.
+- 범위: 클라이언트 쪽 보내기(글 필드 · 파일), 서버 쪽 받기(크기 · 개수 한도, 큰 파일은 임시 파일로), 파일 이름 안전 처리.
+
+### 4.13 YAML (std, 2027-01-02 결정)
+
+- Python PyYAML · ruamel, Rust `serde_yaml`(보관) · `saphyr`, Go `yaml.v3`, Bun `YAML`, Nim `NimYAML`.
+- 범위: YAML 1.2 core schema, 블록 · 흐름 형식, 여러 문서, 앵커 · 별칭(확장 한도로 폭탄 막기), 태그는 기본만. `json`처럼
+  `decode(T, src)`. 임의 객체 생성은 없다.
+
+### 4.14 큰 정수 · decimal (std, 2027-01-02 결정)
+
+- Python `int` · `decimal`, Rust `num-bigint` · `rust_decimal`, Go `math/big`, Zig `std.math.big.int`, JS `BigInt`.
+- 범위: 임의 정밀도 정수(사칙 · 나머지 · 거듭제곱 · 비트 · 진법 변환), 10진 고정 소수점(자릿수와 반올림 규칙). 커널은
+  Zig `std.math.big`을 먼저 본다.
+
+### 4.15 줄 편집기 (`term`, std, 2027-01-02 결정)
+
+- GNU readline, Python `readline` · `prompt_toolkit`, Rust `rustyline` · `reedline`, Go `liner`, Node `readline`.
+- 범위: 한 줄 편집(커서 이동 · 지우기 · 단어 단위 · Home · End), 기록(위 · 아래, 파일 저장), 완성 콜백, 넓은 글자 폭.
+  `term.raw` 위에 Cyber로 짠다. stdin이 터미널이 아니면 `os.read_line`과 같다.
+
+### 패키지로 둘 것 (2027-01-02 결정)
+
+SMTP(메일 보내기), 문자열 템플릿(Jinja · mustache 꼴), INI 파싱, HTTP 클라이언트의 쿠키 저장. 패키지 시스템 논의 뒤.
+
 ## 5. 3단계: 큰 결정 (착수하지 않음)
 
 각각 사용자 결정 뒤 `docs/specs/`에 설계 문서부터 쓴다.
@@ -266,6 +304,8 @@
 6. 3단계 항목: `Bun.$`, 단일 실행 파일, `sqlite` + DB 트레이트, 권한 플래그, `secrets`.
 7. 12월에 뺀 raw 키 입력(`project_std_stdin.md` 11)을 3.5와 함께 다시 넣을지. 답: 넣는다(2027-01-02 사용자),
    `project_term_keys.md`.
+8. 논의 밖에서 찾은 빈칸(2027-01-02). 답: 로그 · 파일 잠금 · multipart · YAML · 큰 정수 · 줄 편집기는 std(4.10–4.15),
+   SMTP · 템플릿 · INI · 쿠키 저장은 패키지(2027-01-02 사용자). 순서는 4.10 → 4.11 → 4.12 → 4.15 → 4.13 → 4.14.
 
 ## 8. 진행 기록
 
@@ -288,3 +328,9 @@
 - [x] 4.7 PTY(2027-01-02, std 내장, `project_os_pty.md`. `os.Cmd.start_pty`, Windows ConPTY는 Windows PC에서 확인. `expect`는 나중에 패키지)
 - [x] 4.8 `xml`(2027-01-02, 새 모듈, `project_std_xml.md`. 순수 Cyber, 트리 · 이벤트 · 경로 · 직렬화, DTD 거절)
 - [ ] 4.9 S3(공식 패키지로 미룸, 패키지 시스템 논의 뒤)
+- [ ] 4.10 로그(`log` 모듈)
+- [ ] 4.11 파일 잠금(`os`)
+- [ ] 4.12 multipart/form-data(`http` · `http_server`)
+- [ ] 4.13 YAML
+- [ ] 4.14 큰 정수 · decimal
+- [ ] 4.15 줄 편집기(`term`)

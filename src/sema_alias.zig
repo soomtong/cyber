@@ -1669,12 +1669,16 @@ fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, val: *ir.Expr, node: *ast.Node
         // A vector of case elements in the value that the call was lent (`g(w.first(), &w)`, N-367). The mark is shared
         // like those of `markScopeResultLists`.
         if (val.type.info.borrow_only and (val.code == .call or val.code == .call_trait) and scopeCalleeOf(c, val) != null and !isMarkedSpan(c, val.type) and findAnchor(place) == null and globalOfPlace(place) == null) {
-            if (vectorOwnerOfPlace(c, place)) |owner| mark: {
+            var owners: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+            defer owners.deinit(c.alloc);
+            if (vectorOwnerOfPlace(c, place)) |owner| try owners.append(c.alloc, .{ .place = owner, .ex = false, .node = node });
+            try collectBorrowedVectors(c, place, node, &owners, 0);
+            owners: for (owners.items) |owner| {
                 // The callee gets exclusively what holds the vector, and can reorder it (`rev(idx(&&arr))`).
                 if (val.type.kind() == .ex_borrow) if (val.type.getRefLikeChild()) |t| {
-                    if (t.id() == owner.type.id() or mayHold(c, t, owner.type, 0)) break :mark;
+                    if (t.id() == owner.place.type.id() or mayHold(c, t, owner.place.type, 0)) continue :owners;
                 };
-                const id = try mark(c, owner, false, node, .initTemp());
+                const id = try mark(c, owner.place, false, node, .initTemp());
                 try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
             }
         }
@@ -8557,6 +8561,49 @@ fn vectorOwnerOfPlace(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
     return vectorMarkAt(c, place, place);
 }
 
+/// Adds to `out` what to mark for the value `arg` that a `scope` call is lent: the value itself when it holds a vector
+/// of case elements in place (`vectorOwnerTarget`), and the targets of the borrows that its fields hold when they do
+/// (`q.a.*` of `a &[2]C`), which the call can return into too (N-367).
+fn collectVectorOwners(c: *cy.Chunk, arg_: *ir.Expr, node: *ast.Node, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
+    var arg = copiedFrom(c, arg_);
+    if (arg.code == .trait) arg = arg.cast(.trait).ref;
+    if (arg.code == .init) {
+        // A literal given by value: the borrows in it (`f(Q{a: &arr})`).
+        const init = arg.cast(.init);
+        for (init.args[0..init.nargs]) |part| {
+            if (part.type.info.borrow_only) try collectVectorOwners(c, part, node, out);
+        }
+        return;
+    }
+    if (try vectorOwnerTarget(c, arg)) |owner| {
+        try out.append(c.alloc, .{ .place = owner, .ex = false, .node = node, .slice = true, .vec = true, .elems = true });
+    }
+    const place = if (arg.code == .address_of) arg.cast(.address_of).expr else if (isBorrowType(arg.type) and (arg.code == .local or arg.code == .field or arg.code == .deref))
+        try c.ir.newExpr(.deref, arg.type.getRefLikeChild() orelse return, arg.node, .{ .expr = arg })
+    else if (arg.type.kind() == .struct_t)
+        arg
+    else
+        return;
+    try collectBorrowedVectors(c, place, node, out, 0);
+}
+
+/// `collectVectorOwners` for the borrows in the fields of the struct at `place`.
+fn collectBorrowedVectors(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
+    if (depth > 8 or place.type.kind() != .struct_t or builtinStruct(c, place.type)) return;
+    const fields = place.type.fields() orelse return;
+    for (fields, 0..) |f, i| {
+        if (!f.type.info.borrow_only) continue;
+        const field = try c.ir.newExpr(.field, f.type, node, .{ .rec = place, .idx = @intCast(i) });
+        if (isBorrowType(f.type)) {
+            const target = try c.ir.newExpr(.deref, f.type.getRefLikeChild() orelse continue, node, .{ .expr = field });
+            if (vectorOwnerOfPlace(c, target)) |owner| {
+                try out.append(c.alloc, .{ .place = owner, .ex = false, .node = node, .slice = true, .vec = true, .elems = true });
+            }
+            try collectBorrowedVectors(c, target, node, out, depth + 1);
+        } else try collectBorrowedVectors(c, field, node, out, depth + 1);
+    }
+}
+
 /// Whether a value of type `t` holds, in place, a vector whose elements hold a case that the program can borrow into
 /// (`caseInPlace`).
 fn holdsCaseVector(c: *cy.Chunk, t: *cy.Type, depth: usize) bool {
@@ -8599,10 +8646,10 @@ fn caseInPlace(c: *cy.Chunk, t: *cy.Type, depth: usize) bool {
     }
 }
 
-/// Whether the struct type `t` is declared by a builtin module (`str`, `Slice`, `Map`).
+/// Whether the struct type `t` is a builtin whose option field is private (`-buf` of `str` and `Slice`). Another builtin
+/// with public fields holds what the program puts there (`Pair[C, int]`).
 fn builtinStruct(c: *cy.Chunk, t: *cy.Type) bool {
-    const decl = t.sym().head.declNodeOrNull() orelse return false;
-    return c.compiler.chunks.items[decl.src()].is_builtin;
+    return t.id() == bt.Str or t.isInstanceOf(c.sema.slice_tmpl);
 }
 
 /// `holdSliceBuffers` for a place in a case element of a vector (`BorrowedPlace.vec`): marks that element, or the vector
@@ -8610,7 +8657,7 @@ fn builtinStruct(c: *cy.Chunk, t: *cy.Type) bool {
 fn holdVectorElem(c: *cy.Chunk, p: AliasPending, place: BorrowedPlace, cur: *ir.Expr, writes: usize,
     hold_slot: ?sema.LocalId, unslotted: bool, group: *std.ArrayListUnmanaged(SlotRange), would_mark: *bool) !void {
     // A value that a `scope` call is lent is marked whole (`vectorOwnerTarget`).
-    const target = (if (place.elems) try vectorOwnerTarget(c, cur) else vectorElemPlace(c, cur)) orelse return;
+    const target = (if (place.elems) vectorOwnerOfPlace(c, cur) else vectorElemPlace(c, cur)) orelse return;
     if (!slicePath(c, target, null) or !liveSlicePath(c, target)) {
         return c.reportErrorFmt("`{}` borrows into a case element of a vector that cannot be found again after the statement, so the borrow cannot be checked while a local keeps it. Keep the vector in a local first.", &.{v(placeText(c, place.node))}, place.node);
     }
@@ -8674,6 +8721,8 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
             if (call.scope_idx != cy.NullU8 and call.scope_idx < call.nargs) {
                 try collectSlicePlaces(c, call.args[call.scope_idx], out);
                 try collectArgSlices(c, call.args[call.scope_idx], expr.type, out);
+                // A vector of case elements in the value lent (N-367), as for a `.call`.
+                if (expr.type.info.borrow_only and !isMarkedSpan(c, expr.type)) try collectVectorOwners(c, call.args[call.scope_idx], expr.node, out);
                 if (c.alias_branch_places) {
                     try checkBranchArgLists(c, call.args[call.scope_idx]);
                     try collectBranchPlaces(c, copiedFrom(c, call.args[call.scope_idx]), false, expr.node, out);
@@ -8697,9 +8746,9 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
                 // A vector of case elements in the value lent to a function of the program (`w.first()` of
                 // `&self.arr[0].!s`, N-367). A builtin (`arr[..]`) checks the marks itself, and so does a span of such
                 // elements that the function returns (`isMarkedSpan`): a borrow through it is marked where it is taken.
-                if (expr.type.info.borrow_only and scopeCalleeOf(c, expr) != null and !isMarkedSpan(c, expr.type)) if (try vectorOwnerTarget(c, call.args[idx])) |owner| {
-                    try out.append(c.alloc, .{ .place = owner, .ex = false, .node = expr.node, .slice = true, .vec = true, .elems = true });
-                };
+                if (expr.type.info.borrow_only and scopeCalleeOf(c, expr) != null and !isMarkedSpan(c, expr.type)) {
+                    try collectVectorOwners(c, call.args[idx], expr.node, out);
+                }
                 for (out.items[lent_start..]) |*lent| lent.lent_to = expr;
                 // A branch expression as the argument (`first(if (k == 0) &a else &b)`, N-336), for a local that keeps
                 // the result: the marks read the paths of the branch that ran (`holdSliceBuffers`).

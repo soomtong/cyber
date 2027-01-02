@@ -729,6 +729,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_scope_map_value_list_error.cy");
     run.case("memory/borrow_vector_case_span.cy");
     run.case("memory/borrow_vector_case_arg.cy");
+    run.case("memory/borrow_vector_case_pair_panic.cy");
+    run.case("memory/borrow_vector_case_lent_field_borrow_panic.cy");
     run.case("memory/borrow_vector_case_lent.cy");
     run.case("memory/borrow_vector_case_borrow_borrow_panic.cy");
     run.case("memory/borrow_vector_case_field_borrow_panic.cy");

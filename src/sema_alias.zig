@@ -1126,12 +1126,18 @@ fn addPlaceRanges(c: *cy.Chunk, b: *ArgBorrow, place: *ir.Expr, first_: bool) !v
         try addRange(c, b, .{ .target = place, .slice = null, .type = place.type, .first = true });
     }
     // An element of a list of plain data behind a borrow that a local holds (`&q.*[0]` of `q := &o.*[1]`), which can be
-    // an inner list of a list that another argument changes (N-372). Its buffer is marked during the call.
-    if (first_ and !b.ex) {
-        if (try plainElemSlice(c, place)) |slice| {
-            try addRange(c, b, .{ .target = null, .slice = slice, .type = elemType(slice), .first = true });
-        }
+    // an inner list of a list that another argument changes (N-372).
+    if (first_) {
+        if (try plainElemSlice(c, place)) |slice| try addPlainList(c, b, slice);
     }
+}
+
+/// Adds the list of plain data `slice` that the borrow `b` points into. A shared borrow marks its buffer during the
+/// call. An exclusive one may write the elements, which a mark would forbid: the place of the list itself is compared
+/// with the other arguments instead (`comparePair`), which finds an argument that can replace it.
+fn addPlainList(c: *cy.Chunk, b: *ArgBorrow, slice: *ir.Expr) !void {
+    if (b.ex) return addRange(c, b, .{ .target = slice, .slice = null, .type = slice.type, .first = false });
+    try addRange(c, b, .{ .target = null, .slice = slice, .type = elemType(slice), .first = true });
 }
 
 /// The list of plain data whose element `place` is in (`q.*` of `q.*[0]`, `h.fs` of `h.fs[0]`), when its buffer can be
@@ -1149,6 +1155,11 @@ fn plainElemSlice(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
                 const inner = cur.cast(.deref).expr;
                 if (inner.code != .call) return null;
                 const slice = (try sliceOfElem(c, inner.cast(.call))) orelse return null;
+                // An element of a vector (`q.*[0][1]` of `[][2]int`) is in the memory of the vector.
+                if (slice.type.kind() == .vector or slice.type.kind() == .partial_vector) {
+                    cur = slice;
+                    continue;
+                }
                 if (!slice.type.isInstanceOf(c.sema.slice_tmpl) or isManagedSlice(c, slice.type)) return null;
                 return if (try plainListSlice(c, slice)) slice else null;
             },
@@ -1172,16 +1183,20 @@ fn addPlainLentRanges(c: *cy.Chunk, b: *ArgBorrow, arg_: *ir.Expr, ret_t: *cy.Ty
     try addPlainSlicesIn(c, b, target, target_t, 0);
 }
 
+/// `addPlainLentRanges` for the value at `place`: a list of plain data, or the fields of a struct. A list that cannot be
+/// named as a place of its own (in an option, a choice or a vector, or past the depth) is covered by the place of the
+/// value that holds it, which is compared with the other arguments (`comparePair`).
 fn addPlainSlicesIn(c: *cy.Chunk, b: *ArgBorrow, place: *ir.Expr, target_t: *cy.Type, depth: usize) !void {
-    if (depth > 4) return;
     const t = place.type;
     if (t.isInstanceOf(c.sema.slice_tmpl)) {
         if (isManagedSlice(c, t) or !mayHold(c, elemType(place), target_t, 0)) return;
-        return addRange(c, b, .{ .target = null, .slice = place, .type = elemType(place), .first = true });
+        return addPlainList(c, b, place);
     }
-    if (t.kind() != .struct_t or t.id() == bt.Str) return;
+    if (!t.isManaged() or t.id() == bt.Str) return;
+    if (t.kind() != .struct_t or depth > 4) {
+        return addRange(c, b, .{ .target = place, .slice = null, .type = t, .first = false });
+    }
     for (t.fields() orelse return, 0..) |f, i| {
-        if (f.type.kind() != .struct_t) continue;
         const field = try c.ir.newExpr(.field, f.type, place.node, .{ .rec = place, .idx = @intCast(i) });
         try addPlainSlicesIn(c, b, field, target_t, depth + 1);
     }
@@ -1197,7 +1212,7 @@ fn addCallRanges(c: *cy.Chunk, b: *ArgBorrow, call: *ir.Expr, depth: usize) !voi
     for (places.items) |p| {
         if (p.elems) try addRange(c, b, .{ .target = null, .slice = p.place, .type = elemType(p.place), .first = true });
     }
-    if (!b.ex) try addPlainLentRanges(c, b, arg, call.type);
+    try addPlainLentRanges(c, b, arg, call.type);
     var inner: ArgBorrows = .{};
     defer inner.deinit(c);
     try collectArgBorrows(c, &inner, arg, b.node, b.early, depth + 1);
@@ -9117,9 +9132,11 @@ fn keptParam(c: *cy.Chunk, id: sema.LocalId) bool {
     }
     const name = c.varStack.items[id].name();
     const decl_t = c.varStack.items[id].decl_t;
+    // The value that a part change can rebind: the parameter's own, or the target of a `&&B` (`b.q = &x`).
+    const val_t = if (isBorrowType(decl_t)) (if (decl_t.kind() == .ex_borrow) decl_t.getRefLikeChild() else null) else decl_t;
     const node = c.proc().node;
     const rebound = cy.sema_move.replacesVar(name, node) or
-        (!isBorrowType(decl_t) and decl_t.info.borrow_only and cy.sema_move.changesValue(.{ .name = name, .t = decl_t }, node));
+        (if (val_t) |vt| vt.info.borrow_only and cy.sema_move.changesValue(.{ .name = name, .t = vt }, node) else false);
     local.rebound = if (rebound) .yes else .no;
     return !rebound;
 }

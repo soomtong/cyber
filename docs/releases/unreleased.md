@@ -346,7 +346,9 @@
   the stack borrows `first(o)` ...' panic이 난다.
 - 지역 빌림 뒤의 평범한 리스트를 가리키는 빌림(`q := &o.*[1]` 뒤 `&q.*[0]`, `head(q)`, `h := &hs.*[0]` 뒤 `vf(h)`)을 그 리스트를
   풀 수 있는 `&&` 인자와 함께 넘기면 해제된 메모리를 읽었다(N-372). 이제 호출 동안 그 buffer를 표시해 'Cannot change ...
-  while a call or a loop up the stack borrows ...' panic이다.
+  while a call or a loop up the stack borrows ...' panic이다. 배타 빌림(`&&q.*[0]`), 벡터 원소(`&q.*[0][1]`), 옵션 · 벡터 안의
+  리스트로 돌려주는 호출(`vf(h)`의 `&h.fs.?[0]`)은 그 리스트의 자리를 다른 인자와 비교해 'Cannot pass an exclusive borrow of
+  ... together with a borrow of ...' panic이다.
 - 매개변수나 그 빌림 필드를 본문에서 다시 묶은 뒤(`q = &o.*[1]`, `b.q = &o.*[1]`) `scope` 호출에 빌려 준 결과를 지역에 담으면, 빌림을 거친 해제 뒤 해제된 메모리를
   읽었다(N-371). 이제 다시 묶은 매개변수는 지역 빌림처럼 표시해 'Cannot change `the elements of a list` while a local
   borrows ...' panic이다.

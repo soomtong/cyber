@@ -506,7 +506,8 @@
   trait 객체 빌림(`&Dyn[Sh]`)은 표시할 수 없어 지역에 담으면 '`d` holds a borrow of a trait object that can point into a list
   inside an element of a list that `one` is lent. ...' 오류다(깨지는 변경, 전에는 해제된 메모리를 읽었다). 빌림 지역 · span ·
   옵션으로 리스트 원소를 빌려 준 호출(`vf(h)`, `vs(hs.*.span())`, `vf(&s[0])`)과 trait 객체로 바꾼 결과
-  (`var d &Dyn[Sh] = onesq(o)`)도 같다.
+  (`var d &Dyn[Sh] = onesq(o)`)도 같다. 매개변수 자체를 빌려 준 호출(`shape(p)`, `self.mshape(0)`)은 호출자가 그 빌림과
+  리스트로 가는 길을 검사하므로 원소로 보지 않고 받아들인다. 루프 capture(`for ps.* |&q|`의 `shape(q)`)는 그대로 오류다.
 - 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담을 때, 함수가 리스트 원소 안을 돌려주지 않아도
   (`c := cnt(gp)`, `cnt`는 `&t.n`을 돌려줌) `P`에 리스트의 리스트가 있으면 '... cannot be found again ...'로
   거부했다(N-352). 이제 본문 검사 뒤 함수 요약(`Func.scope`)을 보고, 원소 안을 돌려줄 수 있을 때만(다른 함수를 거쳐도)

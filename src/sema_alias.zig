@@ -9033,6 +9033,14 @@ fn fieldOfBorrow(place: *ir.Expr) bool {
     return true;
 }
 
+/// Whether `expr` reads a parameter of the function (`p`, `self`), not a local that holds a borrow of something else.
+fn isParamLocal(c: *cy.Chunk, expr: *ir.Expr) bool {
+    if (expr.code != .local) return false;
+    if (hiddenInit(c, expr) != null) return false;
+    const id = liveLocalOfIr(c, expr.cast(.local).id) orelse return false;
+    return c.varStack.items[id].inner.local.isParam;
+}
+
 /// What a `scope` call is lent (`lentType`): a value of type `t`, which with `in_elems` can be in the elements of a list.
 /// Then a list in it is an inner list (`holdsInnerList`).
 const Lent = struct {
@@ -9059,14 +9067,15 @@ fn lentType(c: *cy.Chunk, lent: *ir.Expr) !?Lent {
         return .{ .t = place.type, .in_elems = behindBorrow(place) or fieldOfBorrow(place) };
     }
     // The target of a borrow value (`vf(h)` of `h := &hs.*[0]`) can be an element of a list, and so can the elements of
-    // a span (`vs(hs.*.span())`).
-    if (isBorrowType(arg.type)) return .{ .t = arg.type.getRefLikeChild() orelse return null, .in_elems = true };
+    // a span (`vs(hs.*.span())`). A parameter itself (`shape(p)` of `p &P`, `self`) is left out: the caller that lends
+    // it and a way to its list is checked, at compile time or with a mark.
+    if (isBorrowType(arg.type)) return .{ .t = arg.type.getRefLikeChild() orelse return null, .in_elems = !isParamLocal(c, arg) };
     if (arg.type.isInstanceOf(c.sema.span_tmpl) or arg.type.isInstanceOf(c.sema.const_span_tmpl)) {
         return .{ .t = arg.type.sym().instance.?.params[0].asPtr(*cy.Type), .in_elems = true };
     }
     if (arg.type.kind() == .option) {
         const child = arg.type.cast(.option).child_t;
-        if (isBorrowType(child)) return .{ .t = child.getRefLikeChild() orelse return null, .in_elems = true };
+        if (isBorrowType(child)) return .{ .t = child.getRefLikeChild() orelse return null, .in_elems = !isParamLocal(c, arg) };
     }
     return .{ .t = arg.type };
 }

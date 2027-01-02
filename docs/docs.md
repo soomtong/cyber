@@ -2216,7 +2216,10 @@ followed too (`b.q.span()`, `q.?.span()`, `q.v[0].span()`), and so is a method o
 of such a result kept in a field, an option or a payload are marked too (`W{p: first(o)}`, `find(o, k)` of
 `scope ?&int`, only when it holds one), and only those whose type can be an element of an inner list. One that the
 mark cannot read (in the elements of a vector) is an error ('`t` keeps what `first` returns, which can point into a
-list inside an element of a list that it is lent, in a value whose borrows cannot be marked. ...'). Since the marks
+list inside an element of a list that it is lent, in a value whose borrows cannot be marked. ...'). A borrow of a trait object that
+can point there (`one(o)` of `&o.*[1][0]` as `&Dyn[Sh]` for `o &[][]Sq`) cannot be marked, since what it points to is
+not known, so keeping it is an error ('`d` keeps a borrow of a trait object that `one` returns, which can point into a
+list inside an element of a list that it is lent. ...'): keep a borrow of the type itself. Since the marks
 read what the local holds, a local can keep what a `scope` call returns from a list inside an element
 (`v := h.via()` of `&self.es[0].items[0]`, `idi(&g.g0().ns[0])`), which was an error before.
 A local span of a list of managed elements inside an element of another list

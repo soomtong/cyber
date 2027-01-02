@@ -163,8 +163,9 @@ moving#15	CompileError: Cannot find the symbol `Foo`.
 moving#16	CompileError: Undeclared variable `Foo`.
 moving#17	CompileError: Undeclared variable `Foo`.
 borrows#2	CompileError: `ref` cannot outlive `b`.
-borrows#3	CompileError: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again. The next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
-borrows#5	CompileError: Cannot borrow `f` while an exclusive borrow of it is alive.
+borrows#3	CompileError: This needs exclusive access to `xs`, but another borrow of it is alive.
+borrows#4	CompileError: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again. The next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
+borrows#6	CompileError: Cannot borrow `f` while an exclusive borrow of it is alive.
 exclusive-borrows#1	CompileError: Undeclared variable `a`.
 exclusive-borrows#2	CompileError: This needs exclusive access to `a`, but another borrow of it is alive.
 exclusive-borrows#3	CompileError: Cannot find the symbol `Foo`.

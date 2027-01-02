@@ -8739,6 +8739,9 @@ fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unsl
     }
     if (!ok) {
         const name = if (call.code == .call) call.cast(.call).func.name() else "the method";
+        if (holdsDynBorrow(t, 0)) {
+            return c.reportErrorFmt("`{}` keeps a borrow of a trait object that `{}` returns, which can point into a list inside an element of a list that it is lent. What such a borrow points to cannot be marked. Keep a borrow of the type itself, or call the method before the list can change.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
+        }
         return c.reportErrorFmt("`{}` keeps what `{}` returns, which can point into a list inside an element of a list that it is lent, in a value whose borrows cannot be marked. Keep the borrow in a local of its own, or in a field or an option of one.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
     }
     if (ranges.items.len == 0) return;
@@ -8826,9 +8829,34 @@ fn valueRanges(c: *cy.Chunk, place: *ir.Expr, lent_t: ?*cy.Type, node: *ast.Node
     }
 }
 
+/// Whether a value of type `t` holds a borrow of a trait object in place (`&Dyn[Sh]`, `W{d &Dyn[Sh]}`).
+fn holdsDynBorrow(t: *cy.Type, depth: usize) bool {
+    if (depth > 8) return false;
+    switch (t.kind()) {
+        .borrow_trait => return true,
+        .struct_t => {
+            for (t.fields() orelse return false) |f| {
+                if (f.type.info.borrow_only and holdsDynBorrow(f.type, depth + 1)) return true;
+            }
+            return false;
+        },
+        .option => return holdsDynBorrow(t.cast(.option).child_t, depth + 1),
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (holdsDynBorrow(case.payload_t, depth + 1)) return true;
+            }
+            return false;
+        },
+        else => return false,
+    }
+}
+
 /// For a part of a value that `valueRanges` cannot read: whether it can go without a mark, since it cannot point into
 /// a list inside an element of `lent_t`. A part that holds a borrow is noted in `dropped`.
+/// A borrow of a trait object cannot be marked, since what it points to is not known: `pointsIntoInner` leaves it out
+/// for the types, not because it cannot point into such a list (`W{a: &o.*[0][0], d: &o.*[1][0]}` for `d &Dyn[Sh]`).
 fn skipPart(c: *cy.Chunk, t: *cy.Type, lent_t: ?*cy.Type, dropped: *bool) bool {
+    if (t.kind() == .borrow_trait) return false;
     const lent = lent_t orelse return false;
     if (pointsIntoInner(c, t, lent, 0)) return false;
     if (t.info.borrow_only) dropped.* = true;
@@ -9011,9 +9039,10 @@ fn elemListOf(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
 
 /// Whether a borrow or a span in the type `t` of a local can point into the buffer of a list inside an element of a
 /// list in `lent_t`: what it points to is an element of such an inner list or in one (`pointeeInInner`). A borrow of a
-/// trait object is left out, since what it points to is not known.
+/// trait object can point anywhere, since what it points to is not known, and a mark cannot read it (`skipPart`).
 fn pointsIntoInner(c: *cy.Chunk, t: *cy.Type, lent_t: *cy.Type, depth: usize) bool {
     if (depth > 8) return false;
+    if (t.kind() == .borrow_trait) return dynInInner(c, lent_t, t.cast(.borrow_trait).generic, 0, false);
     if (t.kind() == .borrow or t.kind() == .ex_borrow) {
         const child = t.getRefLikeChild() orelse return false;
         return pointeeInInner(c, lent_t, child, 0, false);
@@ -9064,6 +9093,61 @@ fn pointeeInInner(c: *cy.Chunk, t: *cy.Type, p: *cy.Type, depth: usize, in_elems
         .choice, .result => {
             for (t.cases().?) |case| {
                 if (pointeeInInner(c, case.payload_t, p, depth + 1, in_elems)) return true;
+            }
+            return false;
+        },
+        else => return false,
+    }
+}
+
+/// `pointeeInInner` for a borrow of a trait object: whether an element of a list inside the elements of a list in `t`
+/// implements `trait`, or holds a value that does (`&o.*[1][0]` as `&Dyn[Sh]` for `o &[][]Sq`).
+fn dynInInner(c: *cy.Chunk, t: *cy.Type, trait: *cy.types.GenericTrait, depth: usize, in_elems: bool) bool {
+    if (depth > 8) return true;
+    if (t.isInstanceOf(c.sema.slice_tmpl)) {
+        const elem = t.sym().instance.?.params[0].asPtr(*cy.Type);
+        if (in_elems and holdsImpl(c, elem, trait, 0)) return true;
+        return dynInInner(c, elem, trait, depth + 1, true);
+    }
+    switch (t.kind()) {
+        .struct_t => {
+            if (builtinStruct(c, t)) return false;
+            for (t.fields() orelse return false) |f| {
+                if (dynInInner(c, f.type, trait, depth + 1, in_elems)) return true;
+            }
+            return false;
+        },
+        .vector => return dynInInner(c, t.cast(.vector).elem_t, trait, depth + 1, in_elems),
+        .partial_vector => return dynInInner(c, t.cast(.partial_vector).elem_t, trait, depth + 1, in_elems),
+        .option => return dynInInner(c, t.cast(.option).child_t, trait, depth + 1, in_elems),
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (dynInInner(c, case.payload_t, trait, depth + 1, in_elems)) return true;
+            }
+            return false;
+        },
+        else => return false,
+    }
+}
+
+/// Whether a value of type `t` implements `trait` or holds in place a value that does.
+fn holdsImpl(c: *cy.Chunk, t: *cy.Type, trait: *cy.types.GenericTrait, depth: usize) bool {
+    if (depth > 8) return true;
+    if (t.implementsTrait(trait)) return true;
+    switch (t.kind()) {
+        .struct_t => {
+            if (builtinStruct(c, t)) return false;
+            for (t.fields() orelse return false) |f| {
+                if (holdsImpl(c, f.type, trait, depth + 1)) return true;
+            }
+            return false;
+        },
+        .vector => return holdsImpl(c, t.cast(.vector).elem_t, trait, depth + 1),
+        .partial_vector => return holdsImpl(c, t.cast(.partial_vector).elem_t, trait, depth + 1),
+        .option => return holdsImpl(c, t.cast(.option).child_t, trait, depth + 1),
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (holdsImpl(c, case.payload_t, trait, depth + 1)) return true;
             }
             return false;
         },

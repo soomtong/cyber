@@ -1,6 +1,9 @@
+use test
+
 -- The calls between a `scope` call and the one that returns an element of a list count too (`it0(id(h.e0()))`,
--- `self.e0().sub().items`), and so does an element of a vector (`&self.vs[0]`). A span of the element's own list kept
--- as it is (`spanit(id(h.e0()))`) is checked (N-330).
+-- `self.e0().sub().items`), and so does an element of a vector (`&self.vs[0]`). A span of the element's own list
+-- kept as it is (`spanit(id(h.e0()))`) is checked (N-330). The local marks what the borrow or the span that it keeps
+-- points to (`holdScopeResult`, N-343), so it keeps them.
 type It:
     ns []int
 type F:
@@ -32,16 +35,10 @@ fn (scope &H) viaSub() -> scope [&]It:
 fn main():
     h := H{es: {mke(1)}, vs: {mke(3), mke(5)}}
     s := spanit(id(h.e0()))
-    print(s[0].ns[0])
+    test.eq(s[0].ns[0], 1)
     t := h.viaSub()
-    print(t[0].ns[0])
+    test.eq(t[0].ns[0], 2)
     v := it0(id(h.e0()))
-    print(v.ns[0])
+    test.eq(v.ns[0], 1)
 
---cytest: error
---CompileError: `it0(id(h.e0()))` is lent a list inside an element that `e0` returns, which no call marks, so the borrow cannot be checked while a local or a loop keeps it. Keep what `e0` returns in a local first.
---
---@MainPath():38:10:
---    v := it0(id(h.e0()))
---         ^~~~~~~~~~~~~~~
---
+--cytest: pass

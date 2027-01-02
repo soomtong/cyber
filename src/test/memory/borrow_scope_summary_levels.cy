@@ -1,5 +1,8 @@
+use t 'test'
+
 -- The summary of a `scope` function takes the strictest of its returns: a return of a list one level inside its
--- argument does not hide a later one two levels inside (N-329).
+-- argument does not hide a later one two levels inside (N-329). A local keeps the span, since the statement marks
+-- the elements that it holds (`holdScopeResult`, N-343).
 type It:
     ns []int
 type B:
@@ -17,12 +20,6 @@ fn pick(scope h &H, k int) -> scope [&]It:
 fn main():
     h := H{aa: {A{bs: {B{items: {mk(1)}}}}}}
     s := pick(&h, 1)
-    print(s[0].ns[0])
+    t.eq(s[0].ns[0], 1)
 
---cytest: error
---CompileError: `pick(&h, 1)` can borrow into a list inside an element of a list or a vector that `pick` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.
---
---@MainPath():19:10:
---    s := pick(&h, 1)
---         ^~~~~~~~~~~
---
+--cytest: pass

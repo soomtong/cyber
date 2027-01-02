@@ -1,6 +1,9 @@
+use t 'test'
+
 -- A `scope` function that borrows into what another `scope` call returns at an element of a list (`self.e0()`, an
--- element of `self.es`) reaches a list inside that element (`items`), which a call does not mark (N-330). Through a
--- field (`self.fe()`) the list is an outer one and the result is checked.
+-- element of `self.es`) reaches a list inside that element (`items`), which a call does not mark itself (N-330).
+-- Through a field (`self.fe()`) the list is an outer one and the result is checked. The local marks what the borrow
+-- points to (`holdScopeResult`, N-343), so it keeps it.
 type It:
     ns []int
 type E:
@@ -21,14 +24,8 @@ fn (scope &H) viaElem() -> scope &It:
 fn main():
     h := H{es: {E{items: {mk(5)}}}, e: E{items: {mk(7)}}}
     w := h.viaField()
-    print(w.ns[0])
+    t.eq(w.ns[0], 7)
     v := h.viaElem()
-    print(v.ns[0])
+    t.eq(v.ns[0], 5)
 
---cytest: error
---CompileError: `h.viaElem()` can borrow into a list inside an element of a list or a vector that `viaElem` is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that inner list in a local first.
---
---@MainPath():25:10:
---    v := h.viaElem()
---         ^~~~~~~~~~~
---
+--cytest: pass

@@ -8697,39 +8697,110 @@ fn holdScopeResult(c: *cy.Chunk, p: AliasPending, hold_slot: ?sema.LocalId, unsl
     const t = c.varStack.items[p.target].decl_t;
     // Only a borrow of what such an inner list holds can point into its buffer (`&int` for `[][]int`, not `&[]It` for
     // `[]It` of `It{ns []int}`), which `scopeResultCall` checks for each call it finds.
-    const call = scopeResultCall(c, p.init, t, 0) orelse return;
+    const found = scopeResultCall(c, p.init, t, false, 0) orelse return;
+    const call = found.call;
     const node = p.init.node;
     const local = try c.ir.newExpr(.local, t, node, .{ .id = p.target_ir });
-    const range = if (t.kind() == .borrow or t.kind() == .ex_borrow) blk: {
-        const child = t.getRefLikeChild() orelse return;
-        if (child.size() == 0) return;
-        break :blk try rangeArgs(c, try c.ir.newExpr(.deref, child, node, .{ .expr = local }), node);
-    } else if (t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl))
-        try sliceBufferArgs(c, local, false, node)
-    else {
+    // The borrows and spans in the value, read out of the local (`r`, `w.p`, the payload of `?&int` only when it holds
+    // one, `caseFactor`).
+    var ranges: std.ArrayListUnmanaged([2]*ir.Expr) = .empty;
+    defer ranges.deinit(c.alloc);
+    if (!try valueRanges(c, local, found.lent_t, node, &ranges, 0, false)) {
         const name = if (call.code == .call) call.cast(.call).func.name() else "the method";
-        return c.reportErrorFmt("`{}` keeps what `{}` returns, which can point into a list inside an element of a list that it is lent, in a value whose borrows cannot be marked. Keep the result in a local of its own first.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
-    };
+        return c.reportErrorFmt("`{}` keeps what `{}` returns, which can point into a list inside an element of a list that it is lent, in a value whose borrows cannot be marked. Keep the borrow in a local of its own, or in a field or an option of one.", &.{ v(c.varStack.items[p.target].name()), v(name) }, node);
+    }
+    if (ranges.items.len == 0) return;
     if (unslotted) {
         would_mark.* = true;
         return;
     }
-    if (hold_slot != null) {
-        try group.append(c.alloc, .{ .range = range, .ex = false, .node = node });
-        return;
+    // The chain of the kept call needs no mark of its own for the lists inside what it returns (N-343).
+    // Every keep of a call in the value (`if (k == 0) kidsp(&w) else kidsp(&w)`): the marks read what the local holds.
+    const init_node = copiedFrom(c, p.init).node;
+    const lo = @min(init_node.pos(), node.pos());
+    const hi = @max(init_node.end(), node.end());
+    for (c.compiler.scope_keeps.items) |*k| {
+        if (k.chunk != c or k.arg) continue;
+        if (k.node == call.node or (k.node.src() == node.src() and k.node.pos() >= lo and k.node.end() <= hi)) k.value_marked = true;
     }
-    const first: sema.LocalId = @intCast(c.varStack.items.len);
-    _ = try markRange(c, range, false, true, node, null);
-    try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
-    try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
+    for (ranges.items) |range| {
+        if (hold_slot != null) {
+            try group.append(c.alloc, .{ .range = range, .ex = false, .node = node });
+            continue;
+        }
+        const first: sema.LocalId = @intCast(c.varStack.items.len);
+        _ = try markRange(c, range, false, true, node, null);
+        try c.alias_holds.append(c.alloc, .{ .owner = p.owner, .first = first, .end = @intCast(c.varStack.items.len) });
+        try c.alias_slice_marks.append(c.alloc, .{ .holder = p.target, .first = first, .end = @intCast(c.varStack.items.len) });
+    }
 }
+
+/// Adds to `out` the ranges that the borrows and spans in the value at `place` point to, for those that can point into a
+/// list inside an element of a list in `lent_t` (`pointsIntoInner`). A borrow in a payload is read only for its case.
+/// False when such a borrow is where a mark cannot read it (the elements of a vector).
+fn valueRanges(c: *cy.Chunk, place: *ir.Expr, lent_t: ?*cy.Type, node: *ast.Node, out: *std.ArrayListUnmanaged([2]*ir.Expr),
+    depth: usize, in_case: bool) !bool {
+    const t = place.type;
+    if (depth > 8) return lent_t != null and !pointsIntoInner(c, t, lent_t.?, 0);
+    if (t.kind() == .borrow or t.kind() == .ex_borrow) {
+        const child = t.getRefLikeChild() orelse return true;
+        if (child.size() == 0 or (lent_t != null and !pointeeInInner(c, lent_t.?, child, 0, false))) return true;
+        const rec = if (in_case) try uncheckedPath(c, try clonePathHere(c, place, false)) else place;
+        var addr = (try sema_expr.sema_bitcast_nocheck(c, sema.ExprResult.init2(rec), c.sema.i64_t, node)).ir;
+        var size = (try sema_lit.semaConst(c, child.size(), c.sema.i64_t, node)).ir;
+        if (in_case) if (try caseFactor(c, place, false, node)) |factor| {
+            addr = try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = addr, .right = factor });
+            size = try c.ir.newExpr(.mul, c.sema.i64_t, node, .{ .left = size, .right = (try caseFactor(c, place, false, node)).? });
+        };
+        try out.append(c.alloc, .{ addr, size });
+        return true;
+    }
+    if (t.isInstanceOf(c.sema.span_tmpl) or t.isInstanceOf(c.sema.const_span_tmpl)) {
+        if ((lent_t != null and !pointeeInInner(c, lent_t.?, t.sym().instance.?.params[0].asPtr(*cy.Type), 0, false))) return true;
+        try out.append(c.alloc, try sliceBufferArgs(c, place, false, node));
+        return true;
+    }
+    if (!t.info.borrow_only) return true;
+    switch (t.kind()) {
+        .struct_t => {
+            if (builtinStruct(c, t)) return true;
+            for (t.fields() orelse return true, 0..) |f, i| {
+                if (!f.type.info.borrow_only) continue;
+                const field = try c.ir.newExpr(.field, f.type, node, .{ .rec = place, .idx = @intCast(i) });
+                if (!try valueRanges(c, field, lent_t, node, out, depth + 1, in_case)) return false;
+            }
+            return true;
+        },
+        .option => {
+            const option = t.cast(.option);
+            if (option.zero_union) return lent_t != null and !pointsIntoInner(c, t, lent_t.?, 0);
+            return valueRanges(c, try payloadPlace(c, place, option.child_t, 1, node), lent_t, node, out, depth + 1, true);
+        },
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (!case.payload_t.info.borrow_only) continue;
+                const payload = try payloadPlace(c, place, case.payload_t, @intCast(case.val), node);
+                if (!try valueRanges(c, payload, lent_t, node, out, depth + 1, true)) return false;
+            }
+            return true;
+        },
+        else => return lent_t != null and !pointsIntoInner(c, t, lent_t.?, 0),
+    }
+}
+
+/// A call that `scopeResultCall` finds, and the type of what it is lent.
+/// `lent_t` is null past the depth, where every borrow of the value is marked.
+const ScopeResult = struct { call: *ir.Expr, lent_t: ?*cy.Type };
 
 /// A call of a `scope` function of the program, or of a method of a trait with a `scope` parameter, in the value `expr`
 /// whose result can point into a list inside an element of a list that it is lent, for a local of the type `t`
-/// (`holdScopeResult`), or null. Each call that the value can come from is checked (`W{a: f(&n), b: first(o)}`).
-fn scopeResultCall(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, depth: usize) ?*ir.Expr {
-    if (depth > 12) return null;
+/// (`holdScopeResult`), or null. Each call that the value can come from is checked (`W{a: f(&n), b: first(o)}`). A part
+/// of a value that holds no borrow is a copy (`W{i: xs0(o).*}`), unless `place` tells that a borrow of it is taken
+/// (`&first(o).*`). Past the depth the value is taken as such a result.
+fn scopeResultCall(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, place: bool, depth: usize) ?ScopeResult {
     const e = copiedFrom(c, expr);
+    if (!place and !e.type.info.borrow_only) return null;
+    if (depth > 12) return .{ .call = e, .lent_t = null };
     switch (e.code) {
         .call => {
             const call = e.cast(.call);
@@ -8737,14 +8808,14 @@ fn scopeResultCall(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, depth: usize) ?*ir
             if (programScopeCall(c, e)) {
                 if (idx >= call.numArgs) return null;
                 if (lentType(c, call.args[idx])) |lent_t| {
-                    if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) return e;
+                    if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) return .{ .call = e, .lent_t = lent_t };
                 }
-                return scopeResultCall(c, call.args[idx], t, depth + 1);
+                return scopeResultCall(c, call.args[idx], t, false, depth + 1);
             }
             // A builtin view of the result (`pick(o, 1)[1..]`, `row(o).span()`, `&pick(o, 1)[0]`).
-            if (idx != cy.NullU8 and idx < call.numArgs) return scopeResultCall(c, call.args[idx], t, depth + 1);
+            if (idx != cy.NullU8 and idx < call.numArgs) return scopeResultCall(c, call.args[idx], t, false, depth + 1);
             // An element of a span (`@index_addr` of `Span` gives a pointer).
-            if (call.numArgs == 2 and std.mem.eql(u8, call.func.name(), "@index_addr")) return scopeResultCall(c, call.args[0], t, depth + 1);
+            if (call.numArgs == 2 and std.mem.eql(u8, call.func.name(), "@index_addr")) return scopeResultCall(c, call.args[0], t, false, depth + 1);
             return null;
         },
         .call_trait => {
@@ -8753,32 +8824,33 @@ fn scopeResultCall(c: *cy.Chunk, expr: *ir.Expr, t: *cy.Type, depth: usize) ?*ir
             if (call.scope_idx == cy.NullU8 or call.scope_idx >= call.nargs) return null;
             const arg = call.args[call.scope_idx];
             if (lentType(c, arg)) |lent_t| {
-                if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) return e;
+                if (holdsInnerList(c, lent_t, 0, false) and pointsIntoInner(c, t, lent_t, 0)) return .{ .call = e, .lent_t = lent_t };
             }
-            return scopeResultCall(c, arg, t, depth + 1);
+            return scopeResultCall(c, arg, t, false, depth + 1);
         },
         .init => {
             const init = e.cast(.init);
             for (init.args[0..init.nargs]) |arg| {
-                if (scopeResultCall(c, arg, t, depth + 1)) |found| return found;
+                if (scopeResultCall(c, arg, t, false, depth + 1)) |found| return found;
             }
             return null;
         },
-        .init_case => return scopeResultCall(c, e.cast(.init_case).child, t, depth + 1),
-        .case => return scopeResultCall(c, e.cast(.case).child, t, depth + 1),
-        .lift => return scopeResultCall(c, e.cast(.lift).child, t, depth + 1),
-        .address_of => return scopeResultCall(c, e.cast(.address_of).expr, t, depth + 1),
-        .deref => return scopeResultCall(c, e.cast(.deref).expr, t, depth + 1),
-        .field => return scopeResultCall(c, e.cast(.field).rec, t, depth + 1),
-        .unwrap_nz => return scopeResultCall(c, e.cast(.unwrap_nz).option, t, depth + 1),
-        .unwrap_addr => return scopeResultCall(c, e.cast(.unwrap_addr).choice, t, depth + 1),
+        .init_case => return scopeResultCall(c, e.cast(.init_case).child, t, false, depth + 1),
+        .case => return scopeResultCall(c, e.cast(.case).child, t, false, depth + 1),
+        .lift => return scopeResultCall(c, e.cast(.lift).child, t, false, depth + 1),
+        .address_of => return scopeResultCall(c, e.cast(.address_of).expr, t, true, depth + 1),
+        // A place read through a borrow (`&first(o).*`, `first(o).*.p`): the borrow value.
+        .deref => return scopeResultCall(c, e.cast(.deref).expr, t, place, depth + 1),
+        .field => return scopeResultCall(c, e.cast(.field).rec, t, place, depth + 1),
+        .unwrap_nz => return scopeResultCall(c, e.cast(.unwrap_nz).option, t, place, depth + 1),
+        .unwrap_addr => return scopeResultCall(c, e.cast(.unwrap_addr).choice, t, true, depth + 1),
         .local => {
-            if (tempSrc(c, e)) |src| return scopeResultCall(c, src, t, depth + 1);
+            if (tempSrc(c, e)) |src| return scopeResultCall(c, src, t, place, depth + 1);
             // The `scope` calls that the branches of a branch expression give (`if (k == 0) first(o) else ...`).
             if (branchLocal(c, e)) |bl| {
                 const calls = c.alias_branch_calls.items;
                 for (calls[@min(bl.calls[0], calls.len)..@min(bl.calls[1], calls.len)]) |bc| {
-                    if (scopeResultCall(c, bc, t, depth + 1)) |found| return found;
+                    if (scopeResultCall(c, bc, t, false, depth + 1)) |found| return found;
                 }
             }
             return null;
@@ -8809,14 +8881,22 @@ fn pointsIntoInner(c: *cy.Chunk, t: *cy.Type, lent_t: *cy.Type, depth: usize) bo
         return pointeeInInner(c, lent_t, t.sym().instance.?.params[0].asPtr(*cy.Type), 0, false);
     }
     switch (t.kind()) {
-        .struct_t, .option, .result, .choice => {
+        .struct_t => {
             if (builtinStruct(c, t)) return false;
             for (t.fields() orelse return false) |f| {
                 if (pointsIntoInner(c, f.type, lent_t, depth + 1)) return true;
             }
             return false;
         },
+        .option => return pointsIntoInner(c, t.cast(.option).child_t, lent_t, depth + 1),
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (pointsIntoInner(c, case.payload_t, lent_t, depth + 1)) return true;
+            }
+            return false;
+        },
         .vector => return pointsIntoInner(c, t.cast(.vector).elem_t, lent_t, depth + 1),
+        .partial_vector => return pointsIntoInner(c, t.cast(.partial_vector).elem_t, lent_t, depth + 1),
         else => return false,
     }
 }
@@ -8840,6 +8920,12 @@ fn pointeeInInner(c: *cy.Chunk, t: *cy.Type, p: *cy.Type, depth: usize, in_elems
         .vector => return pointeeInInner(c, t.cast(.vector).elem_t, p, depth + 1, in_elems),
         .partial_vector => return pointeeInInner(c, t.cast(.partial_vector).elem_t, p, depth + 1, in_elems),
         .option => return pointeeInInner(c, t.cast(.option).child_t, p, depth + 1, in_elems),
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (pointeeInInner(c, case.payload_t, p, depth + 1, in_elems)) return true;
+            }
+            return false;
+        },
         else => return false,
     }
 }
@@ -8863,6 +8949,12 @@ fn holdsInnerList(c: *cy.Chunk, t: *cy.Type, depth: usize, in_elems: bool) bool 
         .vector => return holdsInnerList(c, t.cast(.vector).elem_t, depth + 1, in_elems),
         .partial_vector => return holdsInnerList(c, t.cast(.partial_vector).elem_t, depth + 1, in_elems),
         .option => return holdsInnerList(c, t.cast(.option).child_t, depth + 1, in_elems),
+        .choice, .result => {
+            for (t.cases().?) |case| {
+                if (holdsInnerList(c, case.payload_t, depth + 1, in_elems)) return true;
+            }
+            return false;
+        },
         else => return false,
     }
 }
@@ -9278,6 +9370,9 @@ pub const ScopeKeep = struct {
     /// The call is lent a list that cannot be found again after the statement (`cnt(gp)` for `gp ^P`). The local is
     /// rejected if the call can return a borrow into its elements (N-352).
     unfound: bool = false,
+    /// The local marks what the value points to (`holdScopeResult`), which covers a list inside an element that no call
+    /// of the chain marks (`idi(&g.g0().ns[0])`, N-343).
+    value_marked: bool = false,
 };
 
 /// Records in `Compiler.scope_chain` the `scope` call `call` and those whose results its argument is or borrows into
@@ -9599,6 +9694,7 @@ pub fn checkScopeKeeps(compiler: *cy.Compiler) !void {
             return c.reportErrorFmt("`{}` can borrow into a list behind a borrow that an option or a case holds in what it is lent, which the call does not mark, so the borrow cannot be checked while a local or a loop keeps it. Keep that borrow in a local first.", &.{v(c.nodeString(k.node))}, k.node);
         }
         if (!(if (k.exact_span) s.deep else s.inner)) continue;
+        if (k.value_marked) continue;
         const c = k.chunk;
         const items = compiler.scope_chain.items[k.chain[0]..k.chain[1]];
         const first = items[0].callee;

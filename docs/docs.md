@@ -2212,10 +2212,13 @@ borrow is marked. The same holds through a local borrow of the inner list (`s :=
 (`for first(&o.*[1]) |x|`), and for a local that keeps what a `scope` function returns from the outer list it is lent
 (`r := first(o)`, also `&pick(o, 1)[0]`, `id(first(o))` or a branch of such calls): the mark then reads the value
 that the loop or the local holds. A borrow in a field of a local, in an option local or behind a vector on the way is
-followed too (`b.q.span()`, `q.?.span()`, `q.v[0].span()`), and so is a method of a trait object in a loop. Keeping
-such a result in a value whose borrows the mark cannot read is an error
-('`w` keeps what `first` returns, which can point into a list inside an element of a list that it is lent, in a value
-whose borrows cannot be marked. ...'): keep it in a local of its own first.
+followed too (`b.q.span()`, `q.?.span()`, `q.v[0].span()`), and so is a method of a trait object in a loop. The borrows
+of such a result kept in a field, an option or a payload are marked too (`W{p: first(o)}`, `find(o, k)` of
+`scope ?&int`, only when it holds one), and only those whose type can be an element of an inner list. One that the
+mark cannot read (in the elements of a vector) is an error ('`t` keeps what `first` returns, which can point into a
+list inside an element of a list that it is lent, in a value whose borrows cannot be marked. ...'). Since the marks
+read what the local holds, a local can keep what a `scope` call returns from a list inside an element
+(`v := h.via()` of `&self.es[0].items[0]`, `idi(&g.g0().ns[0])`), which was an error before.
 A local span of a list of managed elements inside an element of another list
 (`s := o.*[1].span()` of `o &[][]str`) marks the header of its buffer, so releasing, moving or shrinking the buffer
 through a borrow (`p.* = {}`, `p.append(v)`, `p.pop()`, `p.remove(i)`) panics while writes through the span pass. When

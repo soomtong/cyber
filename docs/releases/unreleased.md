@@ -468,8 +468,13 @@
   받아 안쪽을 돌려주는 `scope` 함수의 결과를 담은 지역(`r := first(o)`). 리뷰 후속으로 결과의 view · 중첩 호출 · 가지
   (`&pick(o, 1)[0]`, `id(first(o))`, `if (k == 0) first(o) else ...`), 관리 원소 span 결과(`s := pick(o, 1)`, `[&]str`),
   지역의 필드 · 옵션 · 벡터를 거친 빌림(`b.q.span()`, `q.?.span()`, `q.v[0].span()`), trait 메서드와 `.span()`을 건
-  결과의 루프도 표시한다. 그런 결과를 struct · 옵션에 담으면 '`w` keeps what `first` returns, which can point into a list
-  inside an element of a list that it is lent, in a value whose borrows cannot be marked. ...' 오류다(깨지는 변경).
+  결과의 루프도 표시한다. 그런 결과를 struct 필드 · 옵션 · payload에 담아도(`W{p: first(o)}`, `scope ?&int`) 그 빌림을
+  표시하고, 벡터 원소처럼 표시가 읽을 수 없는 자리면 '`t` keeps what `first` returns, which can point into a list inside
+  an element of a list that it is lent, in a value whose borrows cannot be marked. ...' 오류다.
+- 지역이 `scope` 호출 결과를 담을 때 결과가 가리키는 곳을 직접 표시하므로, 리스트 원소 안의 리스트를 돌려주는 호출도
+  지역에 담을 수 있다(N-343, `v := h.via()`, `idi(&g.g0().ns[0])`, `it0(g.fldl())`). 전에는 '... is lent a list inside
+  an element that `g0` returns, which no call marks, ...' · '... can borrow into a list inside an element of a list or a
+  vector that `two` is lent, which the call does not mark, ...' 오류였다.
 - 전역 참조를 `scope` 인자로 넘긴 결과를 지역 변수에 담을 때, 함수가 리스트 원소 안을 돌려주지 않아도
   (`c := cnt(gp)`, `cnt`는 `&t.n`을 돌려줌) `P`에 리스트의 리스트가 있으면 '... cannot be found again ...'로
   거부했다(N-352). 이제 본문 검사 뒤 함수 요약(`Func.scope`)을 보고, 원소 안을 돌려줄 수 있을 때만(다른 함수를 거쳐도)
